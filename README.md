@@ -1,123 +1,118 @@
 # ScamShield
 
-Paste a suspicious text or email. ScamShield opens every link in an isolated,
-throwaway cloud browser (so you never have to), gathers evidence the page
-can't fake, and answers in plain English: **Dangerous**, **Suspicious**,
-**Looks safe** or **Couldn't check**, with the reasons and a screenshot.
+**A cloud service that opens suspicious links so people don't have to.**
 
-AI 255 Cloud Computing Concepts: capstone project (Project 4).
+Paste a text message or email you're unsure about. ScamShield visits every
+link inside a sealed, throwaway browser in the cloud, collects evidence the
+scam page can't fake, and returns a plain-language verdict with the reasons
+and a screenshot of what the page would have shown.
 
+![CI](https://github.com/janahcodes/scamshield/actions/workflows/pipeline.yml/badge.svg)
+
+> Capstone project, Cloud Computing Concepts (LIU, Fall 2026)
+
+---
+
+## The problem
+
+Text and email scams are the most common way older adults lose money online:
+fake parcel fees, unpaid tolls, "your account is locked". The usual advice,
+*don't click links*, leaves people with no way to check. Opening the link to
+find out is exactly the risk. ScamShield takes that risk on their behalf, in
+an isolated environment built to absorb it.
+
+## What it does
+
+- **Opens the link safely.** A disposable headless Chromium, posing as a phone,
+  follows every redirect (including JavaScript ones) inside an isolated
+  Fargate micro-VM.
+- **Collects evidence a scammer can't fake.** Where the link really lands, how
+  old the website is (RDAP registration data), whether the page asks for a
+  card number or password, whether a brand on the page matches the real
+  domain, and whether the site is on a public phishing list.
+- **Explains it in plain words.** Fixed rules set the minimum risk level; a
+  language model writes the explanation and may raise the level but never
+  lower it, so text on a scam page can't talk its way to "safe".
+- **Shows the page without visiting it.** A screenshot from the sandbox comes
+  back with the verdict.
+- **Live presentation wall.** A QR code to submit from any phone, the live
+  queue → browsers → verdict pipeline, and verdicts as they arrive.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U([Phone or browser]) -->|HTTPS| ALB[Application<br/>Load Balancer]
+    ALB --> API[API service<br/>FastAPI · Fargate]
+    API -->|check state, 24h cache| DDB[(DynamoDB)]
+    API -->|one message per link| Q1[[SQS: detonate]]
+    Q1 -. 3 failures .-> D1[[DLQ]]
+    Q1 --> SB[Sandbox browsers<br/>Playwright · Fargate Spot<br/>isolated subnet]
+    SB -->|screenshot| S3[(S3)]
+    SB -->|evidence| Q2[[SQS: verdict]]
+    Q2 -. 3 failures .-> D2[[DLQ]]
+    Q2 --> V[Verdict worker<br/>rules · RDAP · phishing feed · LLM]
+    V --> DDB
+    V -->|LLM call| BR[Amazon Bedrock]
+    API & SB & V -.->|logs, metrics, traces| CW[CloudWatch · X-Ray]
 ```
- phone / browser
-      |  HTTPS
-      v
- Application Load Balancer
-      |
-  API (Fargate, 2-4 tasks) ----------> DynamoDB (checks, 24 h cache)
-      | one message per link                 ^
-      v                                      |
-  SQS "detonate" --(3 failures)--> DLQ      |
-      |                                      |
-  Sandbox browsers (Fargate Spot, 1-10 tasks, isolated subnet)
-      |  Playwright + Chromium, fresh context per link, screenshot -> S3
-      v
-  SQS "verdict" --(3 failures)--> DLQ       |
-      |                                      |
-  Verdict worker: domain age, phishing feed, rules, AI wording --+
-  Everything: JSON logs + EMF metrics -> CloudWatch, traces -> X-Ray
-```
 
-| Course requirement | Where |
+| Concern | Approach |
 |---|---|
-| Asynchronous messaging | Two SQS queues with dead-letter queues; idempotent consumers (`services/verdict/verdict/main.py`) |
-| Autoscaling | Sandbox scales on SQS backlog per task (`infra/live/autoscaling.tf`); API on CPU; verdict on queue depth |
-| Full instrumentation | Structured logs, CloudWatch metrics (EMF), X-Ray traces across all three services, dashboard and alarms (`infra/live/observability.tf`) |
-| Cost | Per-check cost metric, cost per 1,000 checks on the dashboard, Fargate Spot, no NAT, caching, budget alarm (`docs/report.md` section 6) |
-| Reliability | Retries + DLQs, Spot interruption recovery, multi-AZ API, deploy circuit breaker with rollback, health checks |
-| Security | Three isolation layers for the browser, one least-privilege role per service, no stored AWS keys (OIDC) |
+| **Asynchronous messaging** | Two SQS queues decouple the web tier from slow, risky page loads. Dead-letter queues after 3 attempts; consumers are idempotent (conditional writes), so at-least-once delivery is safe. |
+| **Autoscaling** | Sandbox tasks scale 1→10 on *links waiting per running browser* (SQS backlog ÷ ECS task count, via CloudWatch metric math). API scales on CPU, verdict workers on queue depth. |
+| **Isolation** | Three independent layers around the browser: a per-request network guard in Chromium, a network ACL blocking the VPC's own address range, and a security group allowing only outbound web ports. The sandbox's IAM role can't read the database, any screenshot, or call any other service. |
+| **Observability** | Structured JSON logs, CloudWatch metrics via Embedded Metric Format, X-Ray traces that follow one check across all three services through SQS, a dashboard and email alarms. |
+| **Cost** | Every check records its own estimated cost; the dashboard shows cost per 1,000 checks. Fargate Spot for browsers, no NAT gateway, a 24-hour result cache and a monthly budget alert. |
+| **Delivery** | Terraform for all infrastructure; GitHub Actions runs tests, an end-to-end run of the full stack in Docker, then builds, deploys and smoke-tests on `main` using OIDC (no stored AWS keys). |
 
-## Repository
+More detail, including design trade-offs, failure handling and the cost model:
+[docs/architecture.md](docs/architecture.md).
+
+## Results so far
+
+From the local end-to-end environment (all services in Docker, AWS emulated):
+
+- All test pages classified correctly: a fake parcel-fee page behind a JavaScript
+  redirect, a fake sign-in page over plain HTTP, and a link to the cloud
+  metadata address were all **Dangerous**; an ordinary page **Looks safe**.
+- A single sandbox browser takes about 3 seconds per link. A burst of 20 links
+  produced a median time-to-verdict of 31 s, because links had to queue for one
+  browser. This is the bottleneck the backlog-based autoscaling is designed to remove.
+- A bug surfaced in testing: the SDK read timeout (10 s) was shorter than SQS
+  long polling (20 s), so some messages were received but lost to the client.
+  SQS redelivered them after the visibility timeout, and the fix (a 30 s read
+  timeout for SQS) is in the shared client config.
+- 49 automated tests: link extraction, the network guard, scoring rules,
+  idempotent processing, "the AI cannot lower a verdict", and the API.
+
+## Tech stack
+
+Python 3.12 · FastAPI · Playwright/Chromium · AWS ECS Fargate (incl. Spot) ·
+SQS · DynamoDB · S3 · Application Load Balancer · Amazon Bedrock · CloudWatch ·
+X-Ray · Terraform · GitHub Actions · Docker Compose · moto
+
+## Repository layout
 
 ```
 services/
-  shared/    logging, metrics, tracing, URL and AWS helpers (installed into every image)
-  api/       FastAPI: submit page, result API, presentation wall
-  sandbox/   Playwright worker that opens links; network guard; isolation self-test
-  verdict/   rules, domain enrichment, AI explanation, result writer
-demo-sites/  fictional "ParcelPoint" scam pages used in the demo and load test
-infra/
-  bootstrap/ state bucket + GitHub OIDC deploy role (run once)
-  live/      everything else
-scripts/     build-push, smoke test, load test, isolation test
-docs/        report
+  api/        web pages and REST API
+  sandbox/    isolated browser worker, network guard, isolation self-test
+  verdict/    enrichment, scoring rules, language-model explanation
+  shared/     logging, metrics, tracing, URL and AWS helpers
+infra/        Terraform (bootstrap: state + CI role; live: the system)
+demo-sites/   fictional "ParcelPoint" scam pages used for demos and load tests
+scripts/      load test, smoke test, isolation test, image build
+docs/         concept and architecture
 ```
 
-## Run it locally (no AWS account needed)
+## Running locally
 
-Needs Docker. AWS is emulated with [moto](https://github.com/getmoto/moto).
+Requires Docker. AWS services are emulated with moto, so no cloud account is needed.
 
 ```bash
 docker compose up -d --build
 ```
 
-- http://localhost:8090: the check page. Try pasting
-  `ParcelPoint: your package is on hold. Pay the fee: http://demo-sites/go.html`
-- http://localhost:8090/wall: the presentation wall
-- http://localhost:8081: the fictional test pages
-
-The AI step is off locally (`AI_PROVIDER=none`); verdicts use the rules'
-wording. To try the AI step locally, set `AI_PROVIDER` and the provider's API key
-(see `services/verdict/verdict/ai.py`).
-
-Tests:
-
-```bash
-make venv
-```
-
-```bash
-make test
-```
-
-## Deploy to AWS
-
-1. Sign in with admin credentials (`aws login` or `aws configure sso`), region us-east-2.
-2. In the Bedrock console, enable access to the model in `ai_model` (or set `ai_provider = "none"`).
-3. One-time bootstrap (creates `infra/live/backend.hcl`):
-   ```bash
-   cd infra/bootstrap && terraform init && terraform apply -var github_repo=OWNER/REPO
-   ```
-4. Create `infra/live/terraform.tfvars` from `terraform.tfvars.example`.
-5. First deploy: ECR has to exist before images can be pushed.
-   ```bash
-   cd infra/live && terraform init -backend-config=backend.hcl && terraform apply -target=aws_ecr_repository.svc
-   ```
-   ```bash
-   scripts/build-push.sh latest
-   ```
-   ```bash
-   cd infra/live && terraform apply
-   ```
-6. Confirm the subscription email from AWS SNS so alarms reach you.
-7. After that, pushes to `main` deploy through GitHub Actions. Set the repository secrets
-   `AWS_DEPLOY_ROLE_ARN`, `TF_STATE_BUCKET` and `ALERT_EMAIL`, and the repository
-   variable `DEPLOY_ENABLED=true`.
-
-Checks after deploying:
-
-```bash
-scripts/smoke-test.sh "$(terraform -chdir=infra/live output -raw app_url)" "$(terraform -chdir=infra/live output -raw demo_site_url)"
-```
-
-```bash
-scripts/isolation-test.sh
-```
-
-## Tear down (do this after grading)
-
-```bash
-cd infra/live && terraform destroy
-```
-
-Then empty and delete the state bucket from `infra/bootstrap` if you're done for good.
-The budget alarm emails at 50% and 80% of the monthly limit in case something is left running.
+Then open http://localhost:8090 (check page) or http://localhost:8090/wall (live wall).
+The demo pages use a fictional brand, so nothing imitates a real company.

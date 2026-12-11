@@ -146,8 +146,8 @@ resource "aws_cloudwatch_dashboard" "main" {
 }
 
 # ------------------------------------------------------------- budget
-# Lesson from Project 3: a forgotten cluster cost ~$8-9/day. This emails a
-# warning at 50% and 80% of the monthly limit and when the forecast goes over.
+# Guards against an idle stack running up a bill: emails at 50% and 80% of
+# the monthly limit and when the month's forecast goes over it.
 resource "aws_budgets_budget" "monthly" {
   name         = "${local.name}-monthly"
   budget_type  = "COST"

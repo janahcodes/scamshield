@@ -1,7 +1,7 @@
 .PHONY: venv test up down logs loadtest-local tf-validate
 
 venv:
-	/opt/homebrew/bin/python3.12 -m venv .venv && cd services && ../.venv/bin/pip install -r requirements-dev.txt
+	python3.12 -m venv .venv && cd services && ../.venv/bin/pip install -r requirements-dev.txt
 
 test:
 	@for svc in shared api sandbox verdict; do (cd services/$$svc && ../../.venv/bin/python -m pytest) || exit 1; done
