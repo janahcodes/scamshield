@@ -1,0 +1,67 @@
+# Local run of the whole system:   docker compose up --build
+#   http://localhost:8090        the check page
+#   http://localhost:8090/wall   the presentation wall
+#   http://localhost:8081        the fictional test pages (demo-sites/)
+# "moto" emulates DynamoDB, S3 and SQS, so nothing touches a real AWS account.
+# The AI step is off unless you set AI_PROVIDER (see README).
+x-aws: &aws
+  AWS_REGION: us-east-2
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local
+  AWS_ENDPOINT_URL: http://moto:5000
+  TABLE_NAME: scamshield-checks
+  SCREENSHOT_BUCKET: scamshield-screenshots
+  DETONATE_QUEUE_URL: http://moto:5000/123456789012/scamshield-detonate
+  VERDICT_QUEUE_URL: http://moto:5000/123456789012/scamshield-verdict
+
+services:
+  moto:
+    image: motoserver/moto:5.2.7
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/')"]
+      interval: 3s
+      retries: 20
+
+  init:
+    image: amazon/aws-cli:2.22.0
+    environment: *aws
+    entrypoint: ["/bin/sh", "/init.sh"]
+    volumes: ["./local/init-aws.sh:/init.sh:ro"]
+    depends_on: { moto: { condition: service_healthy } }
+
+  api:
+    build: { context: services, dockerfile: api/Dockerfile }
+    image: scamshield-api:dev
+    environment:
+      <<: *aws
+      DLQ_URLS: http://moto:5000/123456789012/scamshield-detonate-dlq,http://moto:5000/123456789012/scamshield-verdict-dlq
+      PUBLIC_URL: http://localhost:8090
+      LOADTEST_TOKEN: local-loadtest-token
+    ports: ["8090:8000"]
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  sandbox:
+    build: { context: services, dockerfile: sandbox/Dockerfile }
+    image: scamshield-sandbox:dev
+    environment:
+      <<: *aws
+      # Local only: the test pages live on the private Docker network.
+      SANDBOX_ALLOW_HOSTS: demo-sites
+    read_only: true            # same as in ECS: only /tmp is writable
+    tmpfs: ["/tmp"]
+    shm_size: 256m
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  verdict:
+    build: { context: services, dockerfile: verdict/Dockerfile }
+    image: scamshield-verdict:dev
+    environment:
+      <<: *aws
+      AI_PROVIDER: ${AI_PROVIDER:-none}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  demo-sites:
+    image: nginx:1.27-alpine
+    volumes: ["./demo-sites:/usr/share/nginx/html:ro"]
+    ports: ["8081:80"]

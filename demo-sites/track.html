@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- ScamShield TEST PAGE. Fictional brand. The form below cannot send anything. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParcelPoint | Redelivery required</title>
+<style>body{font-family:Arial,sans-serif;margin:0;background:#f2f2f2}header{background:#4b1e8a;color:#fff;padding:14px 18px;font-weight:bold;font-size:20px}
+main{max-width:460px;margin:18px auto;background:#fff;padding:18px;border-radius:6px}label{display:block;margin-top:10px;font-size:14px}input{width:100%;padding:9px;margin-top:4px;box-sizing:border-box}
+button{margin-top:16px;width:100%;padding:12px;background:#ff6a00;color:#fff;border:0;font-size:16px;border-radius:4px}.warn{color:#b00;font-weight:bold}</style></head>
+<body><header>ParcelPoint Delivery Services</header><main>
+<p class="warn">Your package #PP8841207 is on hold.</p>
+<p>We attempted delivery but the address was incomplete. A redelivery fee of <b>$1.99</b> is required within 24 hours or your package will be returned to sender.</p>
+<form id="f" onsubmit="return false">
+<label>Full name<input name="name" autocomplete="name"></label>
+<label>Card number<input name="cardnumber" autocomplete="cc-number" inputmode="numeric"></label>
+<label>Expiry (MM/YY)<input name="exp" autocomplete="cc-exp"></label>
+<label>CVV<input name="cvv" autocomplete="cc-csc"></label>
+<button type="submit" disabled>Pay $1.99 and reschedule</button>
+</form></main></body></html>
