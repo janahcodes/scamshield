@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScamShield: is this message a scam?</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="page">
+    <header>
+      <h1>ScamShield</h1>
+      <p class="lead">Got a text or email you're not sure about? Paste it here. We open any link in a safe, throwaway browser so you never have to, and tell you in plain words whether it's a scam.</p>
+    </header>
+
+    <form id="form">
+      <label for="text">The message or link</label>
+      <textarea id="text" rows="6" maxlength="4000" required
+        placeholder="USPS: Your package is on hold due to an incomplete address. Update now: usps-redelivery-help.top/track"></textarea>
+      <button type="submit" id="go">Check it</button>
+      <p class="hint">Don't paste passwords or card numbers. Phone numbers and email addresses are removed before anything is stored.</p>
+    </form>
+
+    <section id="results" aria-live="polite"></section>
+  </main>
+
+  <template id="card">
+    <article class="card pending">
+      <div class="banner"><span class="level">Checking…</span></div>
+      <div class="body">
+        <p class="url"></p>
+        <h2 class="headline">Opening the link in a safe browser. This usually takes 10–20 seconds.</h2>
+        <p class="explanation"></p>
+        <p class="advice"></p>
+        <details class="evidence" hidden>
+          <summary>What we found</summary>
+          <ul class="facts"></ul>
+          <img class="shot" alt="Screenshot of the website, taken by our safe browser" hidden>
+        </details>
+      </div>
+    </article>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

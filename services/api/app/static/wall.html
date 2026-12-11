@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScamShield: live checks</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- Shown on the projector during the demo: a QR code to submit, the live
+       queue depth, and every verdict as it lands. -->
+  <div class="wall">
+    <aside>
+      <h1>ScamShield</h1>
+      <p class="lead">Scan to check a message you've received</p>
+      <div class="qr" id="qr"></div>
+      <div class="stat"><b id="waiting">0</b>links waiting for a sandbox</div>
+      <div class="stat"><b id="inflight">0</b>being opened right now</div>
+      <div class="stat"><b id="dlq">0</b>failed after 3 tries (dead-letter queue)</div>
+    </aside>
+    <section class="feed" id="feed" aria-live="polite"></section>
+  </div>
+
+  <script>
+    const LABELS = { dangerous: "Dangerous", suspicious: "Suspicious", likely_safe: "Looks safe", unknown: "Couldn't check" };
+    fetch("/qr.svg").then(r => r.text()).then(svg => { document.getElementById("qr").innerHTML = svg; });
+
+    async function refresh() {
+      try {
+        const [recent, stats] = await Promise.all([
+          fetch("/api/recent?limit=12").then(r => r.json()),
+          fetch("/api/stats").then(r => r.json()),
+        ]);
+        if (stats.detonate) {
+          document.getElementById("waiting").textContent = stats.detonate.waiting;
+          document.getElementById("inflight").textContent = stats.detonate.in_progress;
+          document.getElementById("dlq").textContent = stats.dead_letter;
+        }
+        const feed = document.getElementById("feed");
+        feed.replaceChildren(...recent.checks.map(card));
+      } catch (_) { /* keep the last view on a network blip */ }
+      setTimeout(refresh, 2000);
+    }
+
+    function card(c) {
+      const v = c.verdict || {};
+      const el = document.createElement("article");
+      el.className = `card ${v.level || "unknown"}`;
+      el.innerHTML = `<div class="banner"></div><div class="body"><p class="url"></p><h2 class="headline"></h2><p class="explanation"></p></div>`;
+      el.querySelector(".banner").textContent = LABELS[v.level] || "Result";
+      el.querySelector(".url").textContent = c.url || "Message without a link";
+      el.querySelector(".headline").textContent = v.headline || "";
+      el.querySelector(".explanation").textContent = v.explanation || "";
+      return el;
+    }
+    refresh();
+  </script>
+</body>
+</html>
