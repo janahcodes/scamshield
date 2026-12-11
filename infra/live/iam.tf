@@ -69,6 +69,12 @@ locals {
         Action   = "s3:GetObject"
         Resource = "${aws_s3_bucket.screenshots.arn}/screenshots/*"
       },
+      {
+        # The wall page shows how many sandbox browsers are running.
+        Effect   = "Allow"
+        Action   = "ecs:DescribeServices"
+        Resource = "arn:aws:ecs:${var.region}:${local.account_id}:service/${local.name}/sandbox"
+      },
     ]
     sandbox = [
       local.xray_statement,

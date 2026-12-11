@@ -3,44 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b18">
   <title>ScamShield: is this message a scam?</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <main class="page">
-    <header>
-      <h1>ScamShield</h1>
-      <p class="lead">Got a text or email you're not sure about? Paste it here. We open any link in a safe, throwaway browser so you never have to, and tell you in plain words whether it's a scam.</p>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="/"><span data-shield></span>ScamShield</a>
+      <a class="pill-link" href="/wall"><span class="live-dot"></span>Live checks</a>
     </header>
 
-    <form id="form">
+    <section class="hero">
+      <span class="eyebrow">Don't tap it. Check it.</span>
+      <h1><span class="grad">Is this message a scam?</span></h1>
+      <p>Paste a text or email you're unsure about. We open the link in a sealed browser in the cloud, so you never have to, and tell you in plain words what we found.</p>
+    </section>
+
+    <form id="form" class="composer">
       <label for="text">The message or link</label>
-      <textarea id="text" rows="6" maxlength="4000" required
-        placeholder="USPS: Your package is on hold due to an incomplete address. Update now: usps-redelivery-help.top/track"></textarea>
-      <button type="submit" id="go">Check it</button>
-      <p class="hint">Don't paste passwords or card numbers. Phone numbers and email addresses are removed before anything is stored.</p>
+      <textarea id="text" maxlength="4000" required
+        placeholder="e.g. USPS: Your package is on hold due to an incomplete address. Update now: usps-redelivery-help.top/track"></textarea>
+      <div class="composer-row">
+        <div class="samples" id="samples"></div>
+        <button type="submit" class="go" id="go">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+          Check it
+        </button>
+      </div>
+      <p class="privacy">🔒 Don't paste passwords or card numbers. Phone numbers and email addresses are removed before anything is stored, and everything is deleted after 7 days.</p>
     </form>
 
     <section id="results" aria-live="polite"></section>
-  </main>
 
-  <template id="card">
-    <article class="card pending">
-      <div class="banner"><span class="level">Checking…</span></div>
-      <div class="body">
-        <p class="url"></p>
-        <h2 class="headline">Opening the link in a safe browser. This usually takes 10–20 seconds.</h2>
-        <p class="explanation"></p>
-        <p class="advice"></p>
-        <details class="evidence" hidden>
-          <summary>What we found</summary>
-          <ul class="facts"></ul>
-          <img class="shot" alt="Screenshot of the website, taken by our safe browser" hidden>
-        </details>
-      </div>
-    </article>
-  </template>
+    <section class="how" aria-label="How it works">
+      <div><span class="n">1</span><b>We open it safely</b><p>A throwaway browser in the cloud visits the link, as if it were a phone. Nothing it sees can reach you.</p></div>
+      <div><span class="n">2</span><b>We check what it can't fake</b><p>Where the link really goes, how old the website is, whether it asks for your card or password, and known scam lists.</p></div>
+      <div><span class="n">3</span><b>You get a straight answer</b><p>Dangerous, suspicious or safe, with the reasons, a picture of the page, and what to do next.</p></div>
+    </section>
 
+    <footer>ScamShield · a cloud computing capstone project</footer>
+  </div>
+
+  <script src="/static/ui.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

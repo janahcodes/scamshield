@@ -42,6 +42,8 @@ def test_writes_verdict_and_cache(worker):
     assert item["verdict"]["level"] == "dangerous"
     assert item["verdict"]["decided_by"] == "rules"
     assert float(item["cost_usd"]) > 0
+    assert item["stage"] == "judging"
+    assert item["evidence"]["chain"] == [url]
     cache = worker.table.get_item(Key={"id": "url#habc"})["Item"]
     assert cache["check_id"] == "abc"
 

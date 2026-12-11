@@ -105,3 +105,11 @@ def test_pages_and_health(env):
     assert client.get("/qr.svg").text.startswith("<svg")
     stats = client.get("/api/stats").json()
     assert stats["detonate"]["waiting"] == 0
+
+
+def test_config_samples(env, monkeypatch):
+    client, main, _ = env
+    assert client.get("/api/config").json() == {"samples": []}
+    monkeypatch.setattr(main, "DEMO_BASE_URL", "http://demo")
+    samples = client.get("/api/config").json()["samples"]
+    assert len(samples) == 3 and all("http://demo/" in x["text"] for x in samples)

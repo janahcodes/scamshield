@@ -43,12 +43,15 @@ MAX_LINKS = int(os.environ.get("MAX_LINKS", "3"))
 CACHE_HOURS = float(os.environ.get("CACHE_HOURS", "24"))
 CHECK_TIMEOUT_S = int(os.environ.get("CHECK_TIMEOUT_S", "300"))
 KEEP_DAYS = int(os.environ.get("KEEP_DAYS", "7"))
+DEMO_BASE_URL = os.environ.get("DEMO_BASE_URL", "").rstrip("/")  # fictional test pages, for the sample buttons
+ECS_CLUSTER = os.environ.get("ECS_CLUSTER", "")  # set in AWS: the wall shows how many browsers are running
 
 STATIC = Path(__file__).parent / "static"
 
 table = aws.table(TABLE_NAME)
 sqs = aws.client("sqs")
 s3 = aws.client("s3")
+ecs = aws.client("ecs") if ECS_CLUSTER else None
 
 app = FastAPI(title="ScamShield", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -200,6 +203,29 @@ def recent(limit: int = 20, include_loadtest: bool = False):
     return {"checks": [_public_view(i, brief=True) for i in items[:limit]]}
 
 
+@app.get("/api/config")
+def config():
+    """Sample messages for the "try an example" buttons (fictional demo pages)."""
+    if not DEMO_BASE_URL:
+        return {"samples": []}
+    d = DEMO_BASE_URL
+    return {"samples": [
+        {"label": "Parcel fee text", "text": f"ParcelPoint: your package is on hold due to an unpaid $1.99 redelivery fee. Pay within 24 hours: {d}/go.html"},
+        {"label": "Account locked", "text": f"ParcelPoint security: unusual activity was detected. Verify your account now to avoid suspension {d}/signin.html"},
+        {"label": "Recipe from a friend", "text": f"Here's that lemon cake recipe I told you about! {d}/recipes.html"},
+    ]}
+
+
+def _browsers() -> dict | None:
+    if not ecs:
+        return None
+    try:
+        svc = ecs.describe_services(cluster=ECS_CLUSTER, services=["sandbox"])["services"][0]
+        return {"running": svc["runningCount"], "desired": svc["desiredCount"]}
+    except (BotoCoreError, ClientError, IndexError, KeyError):
+        return None
+
+
 @app.get("/api/stats")
 def stats():
     def depth(url: str) -> dict:
@@ -214,6 +240,7 @@ def stats():
             "detonate": depth(DETONATE_QUEUE_URL),
             "verdict": depth(VERDICT_QUEUE_URL),
             "dead_letter": sum(depth(u)["waiting"] for u in DLQ_URLS),
+            "browsers": _browsers(),
         }
     except (BotoCoreError, ClientError) as e:
         return JSONResponse({"error": str(e)}, status_code=503)
@@ -271,6 +298,7 @@ def _public_view(item: dict, brief: bool = False) -> dict:
         "id": item["id"],
         "url": item.get("url"),
         "status": status,
+        "stage": item.get("stage") if status == "queued" else None,
         "created_at": item.get("created_at"),
         "verdict": item.get("verdict"),
         "seconds_to_verdict": (item.get("timings") or {}).get("total_s"),

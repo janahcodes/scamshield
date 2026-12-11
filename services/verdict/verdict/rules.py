@@ -71,6 +71,7 @@ def evaluate(url: str | None, message_text: str, signals: dict | None) -> RuleRe
     domain = enrich.registered_domain(final_host)
     facts.update(final_url=final_url, final_domain=domain,
                  redirects=max(0, len(s.get("redirect_chain") or []) - 1),
+                 chain=[u[:200] for u in (s.get("redirect_chain") or [])[:6]],
                  asks_password=bool(s.get("asks_password")), asks_card=bool(s.get("asks_card")),
                  https=s.get("https"), load_error=s.get("load_error"),
                  screenshot_key=s.get("screenshot_key"))

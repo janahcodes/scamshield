@@ -38,8 +38,10 @@ locals {
 
   service_env = {
     api = {
-      PUBLIC_URL = local.public_url
-      DLQ_URLS   = join(",", [for q in aws_sqs_queue.dlq : q.url])
+      PUBLIC_URL    = local.public_url
+      DLQ_URLS      = join(",", [for q in aws_sqs_queue.dlq : q.url])
+      DEMO_BASE_URL = "http://${aws_s3_bucket_website_configuration.demo.website_endpoint}"
+      ECS_CLUSTER   = local.name
     }
     sandbox = {
       # Read only by the isolation self-test, which expects access to be DENIED.

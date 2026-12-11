@@ -37,6 +37,7 @@ services:
       DLQ_URLS: http://moto:5000/123456789012/scamshield-detonate-dlq,http://moto:5000/123456789012/scamshield-verdict-dlq
       PUBLIC_URL: http://localhost:8090
       LOADTEST_TOKEN: local-loadtest-token
+      DEMO_BASE_URL: http://demo-sites
     ports: ["8090:8000"]
     depends_on: { init: { condition: service_completed_successfully } }
 

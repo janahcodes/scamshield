@@ -59,6 +59,15 @@ def process(body: dict) -> str:
     if item.get("status") == "done":
         return "duplicate"
     obs.annotate("check_id", check_id)
+    try:  # lets the result page show "weighing the evidence"
+        table.update_item(Key={"id": check_id}, UpdateExpression="SET #stage = :j",
+                          ConditionExpression="#status <> :done",
+                          ExpressionAttributeNames={"#stage": "stage", "#status": "status"},
+                          ExpressionAttributeValues={":j": "judging", ":done": "done"})
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return "duplicate"
+        raise
 
     url = item.get("url")
     with obs.subsegment("rules"):
