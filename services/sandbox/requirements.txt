@@ -1,0 +1,4 @@
+# Must match the Playwright base image tag in the Dockerfile.
+playwright==1.66.0
+boto3==1.44.23
+aws-xray-sdk==2.16.0
