@@ -1,4 +1,4 @@
-.PHONY: venv test up down logs loadtest-local tf-validate
+.PHONY: venv test up down logs loadtest-local tf-validate extension-test
 
 venv:
 	python3.12 -m venv .venv && cd services && ../.venv/bin/pip install -r requirements-dev.txt
@@ -22,3 +22,7 @@ loadtest-local:
 tf-validate:
 	terraform fmt -check -recursive infra
 	cd infra/live && terraform init -backend=false -input=false >/dev/null && terraform validate
+
+extension-test:
+	docker compose run --rm --no-deps -v "$$PWD/extension:/ext:ro" -v "$$PWD/scripts:/scripts:ro" \
+	  -v "$$PWD/docs/images:/out" sandbox python3 /scripts/extension-e2e.py

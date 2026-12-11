@@ -1,0 +1,46 @@
+/* Everything is prefixed ss- so it can't clash with the host page. */
+.ss-badge {
+  display: inline-block; margin: 0 0 0 6px; padding: 1px 7px; vertical-align: 1px;
+  font: 800 10px/16px "Arial Black", Arial, sans-serif !important; letter-spacing: .06em; text-transform: uppercase;
+  border: 2px solid currentColor; border-radius: 3px; background: #fffaf0; cursor: pointer; white-space: nowrap;
+  transform: rotate(-3deg); user-select: none;
+}
+.ss-checking { color: #6f6656; border-style: dashed; animation: ss-pulse 1.2s ease-in-out infinite; }
+.ss-dangerous { color: #c4361b; }
+.ss-suspicious { color: #a8690b; }
+.ss-likely_safe { color: #2b6448; }
+.ss-unknown { color: #59606b; }
+a[data-ss-level="dangerous"] { text-decoration: line-through 2px #c4361b !important; }
+@keyframes ss-pulse { 50% { opacity: .45; } }
+
+.ss-pop {
+  position: fixed; z-index: 2147483646; width: 320px; padding: 14px 16px; background: #fffaf0; color: #1d1a15;
+  border: 1.5px solid #1d1a15; border-radius: 4px; box-shadow: 6px 6px 0 #1d1a15; font: 14px/1.45 system-ui, sans-serif;
+}
+.ss-pop b { display: block; font: 600 16px/1.25 Georgia, serif; margin-bottom: 6px; }
+.ss-pop p { margin: 0 0 10px; color: #463f33; }
+.ss-pop a { color: #1d1a15 !important; font-weight: 700; }
+
+.ss-stop {
+  position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; padding: 20px;
+  background: rgba(29, 26, 21, .55); backdrop-filter: blur(3px); font: 16px/1.5 system-ui, sans-serif;
+}
+.ss-card {
+  position: relative; max-width: 520px; background: #fffaf0; color: #1d1a15; border: 2px solid #1d1a15; border-radius: 4px;
+  padding: 34px 32px 22px; box-shadow: 10px 10px 0 #c4361b; animation: ss-in .35s cubic-bezier(.2, .9, .3, 1);
+}
+@keyframes ss-in { from { transform: translateY(20px) rotate(-1deg); opacity: 0; } }
+.ss-stamp {
+  position: absolute; top: -18px; right: 22px; padding: 4px 12px; background: #fffaf0; transform: rotate(-8deg);
+  font: 900 20px/1 "Arial Black", Arial, sans-serif; letter-spacing: .08em; text-transform: uppercase;
+  border: 3px solid currentColor; border-radius: 4px; animation: ss-thud .45s cubic-bezier(.3, 1.6, .5, 1) both .1s;
+}
+@keyframes ss-thud { from { transform: scale(2.2) rotate(-20deg); opacity: 0; } }
+.ss-card h2 { font: 600 26px/1.15 Georgia, serif; margin: 0 0 10px; }
+.ss-exp { margin: 0 0 12px; color: #463f33; }
+.ss-adv { margin: 0 0 20px; padding: 12px 14px; background: #fbefa6; font-weight: 600; }
+.ss-actions { display: flex; gap: 12px; align-items: center; }
+.ss-back { font: 700 16px/1 system-ui, sans-serif; color: #fffaf0; background: #1d1a15; border: 0; border-radius: 3px; padding: 14px 22px; cursor: pointer; }
+.ss-report { color: #1d1a15 !important; font-weight: 700; }
+.ss-anyway { display: block; margin: 18px 0 0; padding: 0; background: none; border: 0; color: #6f6656; font-size: 13px; text-decoration: underline; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .ss-checking, .ss-card, .ss-stamp { animation: none; } }

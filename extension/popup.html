@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><img src="icons/48.png" alt=""><div><b>ScamShield</b><small>Link checks in your chats</small></div></header>
+  <label class="switch"><input type="checkbox" id="enabled"><span></span><em id="state">On</em></label>
+  <div class="counts">
+    <div><b id="checked">0</b><span>links inspected</span></div>
+    <div class="flag"><b id="flagged">0</b><span>scams caught</span></div>
+  </div>
+  <p class="where">Works on WhatsApp Web, Instagram, Messenger, Gmail, Outlook and Telegram Web. Only link addresses are sent for checking, never your messages.</p>
+  <details>
+    <summary>Settings</summary>
+    <label for="api">ScamShield server</label>
+    <input id="api" type="url" placeholder="http://localhost:8090">
+    <button id="save">Save</button>
+    <p id="msg"></p>
+  </details>
+  <script src="popup.js"></script>
+</body>
+</html>

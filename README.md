@@ -35,10 +35,19 @@ an isolated environment built to absorb it.
 - **Explains it in plain words.** Fixed rules set the minimum risk level; a
   language model writes the explanation and may raise the level but never
   lower it, so text on a scam page can't talk its way to "safe".
+- **Works where scams arrive.** A Chrome extension watches WhatsApp Web,
+  Instagram, Messenger, Gmail, Outlook and Telegram Web, checks each link in
+  the background and stamps it in place; clicking a dangerous link opens a
+  warning instead of the page. Only link addresses are sent, never messages.
+- **Reads screenshots and QR codes.** Upload a screenshot of a text, or a photo
+  of a QR sticker on a parking meter or letter. QR codes and text are read in
+  memory (Tesseract locally, Amazon Textract in AWS) and the image is discarded.
 - **Shows the page without visiting it.** A screenshot from the sandbox comes
   back with the verdict.
 - **Shareable reports.** Every verdict has its own page (`/c/<id>`) that can
   be sent to a relative who received the same message.
+- **Scam trends.** A weekly bulletin of which brands are being faked, where
+  the bad links lead and how many links were checked each day.
 - **Live presentation wall.** A QR code to submit from any phone, the live
   queue → browsers → verdict pipeline, and verdicts as they arrive.
 
@@ -52,6 +61,19 @@ The report shows the stamped verdict, what to do, each piece of evidence, the
 route the link took through redirects, and the screenshot taken by the sandbox.
 The wall shows the live queue, the sandbox browsers in use and every verdict as
 it lands.
+
+### Browser extension
+
+| Links stamped in place in a group chat | Clicking a dangerous link |
+|---|---|
+| ![Chat with links stamped Looks safe and Dangerous](docs/images/extension-chat.jpg) | ![Warning shown instead of the scam page](docs/images/extension-warning.jpg) |
+
+The extension's service worker sends links in batches to `POST /api/links`.
+Links already checked in the last day are answered from the cache, and a link
+that is being checked right now joins that check, so a scam forwarded to a
+hundred people costs one sandbox run. Redirect wrappers such as
+`l.instagram.com` are unwrapped first, and well-known sites are skipped. The
+demo chat above is a made-up app in `demo-sites/chat.html`.
 
 ## Architecture
 
@@ -98,12 +120,17 @@ From the local end-to-end environment (all services in Docker, AWS emulated):
   long polling (20 s), so some messages were received but lost to the client.
   SQS redelivered them after the visibility timeout, and the fix (a 30 s read
   timeout for SQS) is in the shared client config.
-- 49 automated tests: link extraction, the network guard, scoring rules,
-  idempotent processing, "the AI cannot lower a verdict", and the API.
+- The extension, loaded into Chromium against the full stack, stamped three
+  new links from live sandbox runs 5.5 s after the last message arrived and
+  blocked the click on the scam link.
+- 55 automated tests: link extraction, the network guard, scoring rules,
+  idempotent processing, "the AI cannot lower a verdict", the API, batch link
+  deduplication, QR and text reading from images, and the trends summary. CI
+  also runs the whole stack in Docker and the extension end to end.
 
 ## Tech stack
 
-Python 3.12 · FastAPI · Playwright/Chromium · AWS ECS Fargate (incl. Spot) ·
+Python 3.12 · FastAPI · Playwright/Chromium · Chrome extension (Manifest V3) · Tesseract / Amazon Textract · zxing-cpp · AWS ECS Fargate (incl. Spot) ·
 SQS · DynamoDB · S3 · Application Load Balancer · Amazon Bedrock · CloudWatch ·
 X-Ray · Terraform · GitHub Actions · Docker Compose · moto
 
@@ -115,9 +142,10 @@ services/
   sandbox/    isolated browser worker, network guard, isolation self-test
   verdict/    enrichment, scoring rules, language-model explanation
   shared/     logging, metrics, tracing, URL and AWS helpers
+extension/    Chrome extension: content script, service worker, popup
 infra/        Terraform (bootstrap: state + CI role; live: the system)
 demo-sites/   fictional "ParcelPoint" scam pages used for demos and load tests
-scripts/      load test, smoke test, isolation test, image build
+scripts/      load test, smoke test, isolation test, extension test, image build
 docs/         concept and architecture
 ```
 
@@ -129,5 +157,10 @@ Requires Docker. AWS services are emulated with moto, so no cloud account is nee
 docker compose up -d --build
 ```
 
-Then open http://localhost:8090 (check page) or http://localhost:8090/wall (live wall).
+Then open http://localhost:8090 (check page), http://localhost:8090/insights
+(trends) or http://localhost:8090/wall (live wall).
+
+To try the extension, load the `extension/` folder in Chrome
+(chrome://extensions, Developer mode, Load unpacked) and open
+http://localhost:8081/chat.html.
 The demo pages use a fictional brand, so nothing imitates a real company.

@@ -18,6 +18,27 @@
    conditional update.
 4. The browser polls the check until it is done.
 
+## Other ways in
+
+The same pipeline serves three entry points besides the paste box:
+
+- **Browser extension** (`extension/`). A content script finds links in chat
+  and mail web apps with a `MutationObserver`, unwraps social-media redirect
+  wrappers and skips well-known sites. The service worker sends up to 20 links
+  per call to `POST /api/links` and polls checks still running. The API answers
+  from the 24-hour cache, or from an `inflight#<hash>` pointer when the same
+  link is already being checked. Many users seeing one forwarded scam create
+  one sandbox run, not one per person. Only URLs are sent, so the extension can
+  run on private conversations without sending their content anywhere.
+- **Image upload** (`POST /api/images`). QR codes are decoded with zxing-cpp
+  and text is read with Tesseract (local) or Amazon Textract (AWS, selected by
+  `OCR_PROVIDER`). The image is processed in memory and never stored; the text
+  found then goes through the normal submission path.
+- **Shareable reports** (`/c/<id>`) and the **trends bulletin**
+  (`GET /api/insights`), which aggregates the last week from the `recent`
+  index with a 30-second in-process cache. At higher volume this would become a
+  scheduled job writing one summary item.
+
 ## Design decisions
 
 | Decision | Alternative considered | Reasoning |
