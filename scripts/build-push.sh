@@ -9,5 +9,7 @@ REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY"
 cd "$(dirname "$0")/../services"
 for svc in api sandbox verdict; do
-  docker buildx build --platform linux/amd64 -f "$svc/Dockerfile" -t "$REGISTRY/scamshield/$svc:$TAG" --push .
+  # In AWS the API reads screenshots with Textract, so it ships without Tesseract.
+  docker buildx build --platform linux/amd64 --build-arg WITH_TESSERACT=0 \
+    -f "$svc/Dockerfile" -t "$REGISTRY/scamshield/$svc:$TAG" --push .
 done

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3ecdf">
+  <title>ScamShield: scam trends this week</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="wrap">
+    <header class="mast">
+      <a class="logo" href="/"><span data-logo></span><span><b>ScamShield</b><small>The scam inspection desk</small></span></a>
+      <nav class="nav">
+        <a href="/">Inspect</a>
+        <a class="on" href="/insights">Scam trends</a>
+        <a href="/wall"><span class="live"></span>Live desk</a>
+      </nav>
+    </header>
+
+    <section class="bulletin-head">
+      <span class="kicker">Bulletin · last 7 days · <span id="updated"></span></span>
+      <h1>What the scammers tried this week</h1>
+      <p class="lead">Every link handed in is inspected in a sealed browser. Here is what those inspections found, so you know what to watch for.</p>
+    </section>
+
+    <section class="levels" id="levels" aria-label="Verdicts this week"></section>
+
+    <section class="bulletin">
+      <article class="panel">
+        <h2 class="section-title">Brands being faked</h2>
+        <p class="panel-sub">Pages that used a company's name but weren't that company's website. Dangerous and suspicious links only.</p>
+        <div class="hbars" id="brands"></div>
+      </article>
+      <article class="panel">
+        <h2 class="section-title">Where the bad links led</h2>
+        <p class="panel-sub">Final website after every redirect. Dangerous and suspicious links only.</p>
+        <div class="hbars" id="domains"></div>
+        <div class="tlds" id="tlds"></div>
+      </article>
+      <article class="panel wide">
+        <h2 class="section-title">Links checked per day</h2>
+        <div class="legend"><span><i class="sw risky"></i>Dangerous or suspicious</span><span><i class="sw other"></i>Looks safe or not verified</span></div>
+        <div class="cols" id="days"></div>
+        <details class="table-view"><summary>Show as a table</summary><table id="days-table"></table></details>
+      </article>
+    </section>
+
+    <footer><span>ScamShield · cloud computing capstone</span><span id="foot"></span></footer>
+  </div>
+  <script src="/static/ui.js"></script>
+  <script src="/static/insights.js"></script>
+</body>
+</html>

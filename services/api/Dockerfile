@@ -6,6 +6,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
     SERVICE_NAME=api HOME=/tmp
 WORKDIR /srv
 
+# Tesseract reads text in uploaded screenshots when OCR_PROVIDER=tesseract
+# (local runs). In AWS the API uses Amazon Textract instead.
+ARG WITH_TESSERACT=1
+RUN if [ "$WITH_TESSERACT" = "1" ]; then apt-get update && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*; fi
+
 COPY api/requirements.txt .
 RUN pip install -r requirements.txt
 COPY shared /tmp/shared

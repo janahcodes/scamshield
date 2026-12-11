@@ -75,6 +75,12 @@ locals {
         Action   = "ecs:DescribeServices"
         Resource = "arn:aws:ecs:${var.region}:${local.account_id}:service/${local.name}/sandbox"
       },
+      {
+        # Reads the text in uploaded screenshots (images are sent inline, never stored).
+        Effect   = "Allow"
+        Action   = "textract:DetectDocumentText"
+        Resource = "*"
+      },
     ]
     sandbox = [
       local.xray_statement,

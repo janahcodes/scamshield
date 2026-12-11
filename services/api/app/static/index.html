@@ -13,6 +13,7 @@
       <a class="logo" href="/"><span data-logo></span><span><b>ScamShield</b><small>The scam inspection desk</small></span></a>
       <nav class="nav">
         <a class="on" href="/">Inspect</a>
+        <a href="/insights">Scam trends</a>
         <a href="/wall"><span class="live"></span>Live desk</a>
       </nav>
     </header>
@@ -22,7 +23,7 @@
         <span class="kicker">For anyone who's ever wondered "is this real?"</span>
         <h1>Got a strange text? <em>Don't&nbsp;tap&nbsp;it.</em> Hand it to us.</h1>
         <p class="lead">Paste the message. We open the link in a sealed browser in the cloud, so you never have to, gather the evidence a scammer can't fake, and stamp it with a plain answer.</p>
-        <div class="trust"><span>Nothing to install</span><span>Phone numbers and emails removed</span><span>Deleted after 7 days</span></div>
+        <div class="trust"><span>Works with screenshots and QR codes</span><span>Phone numbers and emails removed</span><span>Deleted after 7 days</span></div>
       </div>
       <div class="phone-demo" aria-hidden="true">
         <div class="screen">
@@ -42,9 +43,23 @@
         <h2>Hand in a message</h2>
         <span class="kicker">Form SS-1 · Inspection request</span>
       </div>
-      <label for="text">Paste the text, email or link you received</label>
-      <textarea id="text" maxlength="4000" required
-        placeholder="USPS: Your package is on hold due to an incomplete address. Update now: usps-redelivery-help.top/track"></textarea>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab on" data-mode="text" aria-selected="true">Paste the message</button>
+        <button type="button" role="tab" class="tab" data-mode="image" aria-selected="false">Upload a screenshot or QR photo</button>
+      </div>
+      <div class="pane" data-pane="text">
+        <label for="text" class="sr">Paste the text, email or link you received</label>
+        <textarea id="text" maxlength="4000"
+          placeholder="USPS: Your package is on hold due to an incomplete address. Update now: usps-redelivery-help.top/track"></textarea>
+      </div>
+      <div class="pane" data-pane="image" hidden>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/*">
+          <span class="drop-icon" aria-hidden="true">⌖</span>
+          <b id="drop-title">Drop a screenshot here, or tap to choose one</b>
+          <span id="drop-sub">A screenshot of the text message, or a photo of a QR code on a sticker, letter or parking meter. We read it, then throw the picture away.</span>
+        </label>
+      </div>
       <div class="intake-row">
         <div class="samples" id="samples"></div>
         <button type="submit" class="btn" id="go">Inspect it <span aria-hidden="true">→</span></button>

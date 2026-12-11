@@ -42,6 +42,7 @@ locals {
       DLQ_URLS      = join(",", [for q in aws_sqs_queue.dlq : q.url])
       DEMO_BASE_URL = "http://${aws_s3_bucket_website_configuration.demo.website_endpoint}"
       ECS_CLUSTER   = local.name
+      OCR_PROVIDER  = "textract" # text in uploaded screenshots
     }
     sandbox = {
       # Read only by the isolation self-test, which expects access to be DENIED.
@@ -56,7 +57,7 @@ locals {
   }
 
   sizes = {
-    api     = { cpu = 256, memory = 512 }
+    api     = { cpu = 512, memory = 1024 }  # image decoding for uploads
     sandbox = { cpu = 1024, memory = 2048 } # Chromium needs room
     verdict = { cpu = 256, memory = 512 }
   }

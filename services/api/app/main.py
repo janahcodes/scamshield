@@ -5,6 +5,9 @@ GET  /api/checks/{id}     status, verdict and evidence for one check
 GET  /api/checks/{id}/screenshot   the sandbox's screenshot (proxied from S3)
 GET  /api/recent          latest finished checks, for the presentation "wall"
 GET  /api/stats           queue depths, so the wall can show the backlog live
+POST /api/images          a screenshot or photo: QR codes and text are read, then checked
+POST /api/links           a batch of links from the browser extension (links only, no text)
+GET  /api/insights        what the service has seen recently: brands faked, levels, domains
 GET  /healthz, /readyz    liveness (process up) and readiness (DynamoDB reachable)
 
 The API never opens a submitted link itself. It only writes a DynamoDB item
@@ -23,13 +26,15 @@ from pathlib import Path
 import segno
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from scamshield_common import aws, obs
-from scamshield_common.urls import extract_urls, redact, url_hash
+from scamshield_common.urls import extract_urls, host_of, redact, url_hash
+
+from . import images
 
 TABLE_NAME = os.environ["TABLE_NAME"]
 SCREENSHOT_BUCKET = os.environ["SCREENSHOT_BUCKET"]
@@ -39,6 +44,9 @@ DLQ_URLS = [u for u in os.environ.get("DLQ_URLS", "").split(",") if u]
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8080")
 LOADTEST_TOKEN = os.environ.get("LOADTEST_TOKEN", "")
 RATE_LIMIT_PER_MIN = int(os.environ.get("RATE_LIMIT_PER_MIN", "20"))
+LINKS_RATE_LIMIT_PER_MIN = int(os.environ.get("LINKS_RATE_LIMIT_PER_MIN", "60"))
+MAX_BATCH = 20          # links per extension request
+MAX_IMAGE_MB = 8
 MAX_LINKS = int(os.environ.get("MAX_LINKS", "3"))
 CACHE_HOURS = float(os.environ.get("CACHE_HOURS", "24"))
 CHECK_TIMEOUT_S = int(os.environ.get("CHECK_TIMEOUT_S", "300"))
@@ -61,6 +69,10 @@ class SubmitIn(BaseModel):
     text: str = Field(..., max_length=4000)
 
 
+class LinksIn(BaseModel):
+    urls: list[str] = Field(..., min_length=1, max_length=MAX_BATCH)
+
+
 # ------------------------------------------------------------ rate limiting
 # A per-task, per-IP sliding window. Good enough to stop one person flooding
 # the demo; a real deployment would use AWS WAF rate-based rules at the ALB.
@@ -73,13 +85,14 @@ def _client_ip(request: Request) -> str:
     return fwd.split(",")[0].strip() or (request.client.host if request.client else "?")
 
 
-def _rate_limited(ip: str) -> bool:
+def _rate_limited(ip: str, bucket: str = "web", limit: int | None = None) -> bool:
     now = time.time()
+    limit = limit or RATE_LIMIT_PER_MIN
     with _hits_lock:
-        q = _hits[ip]
+        q = _hits[f"{bucket}:{ip}"]
         while q and q[0] < now - 60:
             q.popleft()
-        if len(q) >= RATE_LIMIT_PER_MIN:
+        if len(q) >= limit:
             return True
         q.append(now)
         return False
@@ -106,6 +119,11 @@ def index():
 def case_page(check_id: str):
     """Shareable report for one check (the page loads the data itself)."""
     return FileResponse(STATIC / "case.html")
+
+
+@app.get("/insights")
+def insights_page():
+    return FileResponse(STATIC / "insights.html")
 
 
 @app.get("/wall")
@@ -141,16 +159,81 @@ def submit(body: SubmitIn, request: Request):
     if not loadtest and _rate_limited(_client_ip(request)):
         obs.metric("RateLimited", 1)
         raise HTTPException(429, "Too many checks from this connection. Please wait a minute.")
-
     text = body.text.strip()
     if not text:
         raise HTTPException(400, "Paste the message or link you want checked.")
+    return _submit_text(text, "loadtest" if loadtest else "web")
 
+
+@app.post("/api/images", status_code=202)
+async def submit_image(request: Request, file: UploadFile = File(...)):
+    """A screenshot of a message, or a photo of a QR code."""
+    if _rate_limited(_client_ip(request)):
+        obs.metric("RateLimited", 1)
+        raise HTTPException(429, "Too many checks from this connection. Please wait a minute.")
+    data = await file.read(MAX_IMAGE_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_IMAGE_MB * 1024 * 1024:
+        raise HTTPException(413, f"Images up to {MAX_IMAGE_MB} MB, please.")
+    with obs.segment("api.image"):
+        try:
+            found = images.read(data)
+        except images.BadImage as e:
+            raise HTTPException(400, str(e))
+    # QR links first: a QR code is a link the person can't read for themselves.
+    text = "\n".join(found["qr"] + [found["text"]]).strip()
+    if not text:
+        raise HTTPException(422, "We couldn't find a QR code or any text in that picture. Try a sharper photo, or paste the message instead.")
+    result = _submit_text(text, "image")
+    result["found"] = {"qr_codes": len(found["qr"]), "text": found["text"][:600]}
+    return result
+
+
+@app.post("/api/links", status_code=202)
+def submit_links(body: LinksIn, request: Request):
+    """Links spotted by the browser extension in a chat or inbox.
+
+    Only the links are sent, never the conversation. A link that was already
+    checked in the last day returns its verdict straight away; one being
+    checked right now returns the same check, so ten people seeing the same
+    scam in a group chat cost one sandbox run."""
+    if _rate_limited(_client_ip(request), "links", LINKS_RATE_LIMIT_PER_MIN):
+        obs.metric("RateLimited", 1, Source="extension")
+        raise HTTPException(429, "Too many links from this connection. Please wait a minute.")
+    seen, out = set(), []
+    with obs.segment("api.links"):
+        try:
+            for raw in body.urls:
+                found = extract_urls(raw[:2000], limit=1)  # also rejects things that aren't links
+                url = found[0] if found else None
+                if not url or url in seen:
+                    continue
+                seen.add(url)
+                h = url_hash(url)
+                cached = _cached_check(h)
+                if cached:
+                    obs.metric("CacheHits", 1)
+                    out.append({"url": url, "id": cached, "cached": True, **_brief(cached)})
+                    continue
+                pending = _inflight_check(h)
+                if pending:
+                    out.append({"url": url, "id": pending, "cached": False, "status": "queued"})
+                    continue
+                check = _new_check(uuid.uuid4().hex[:12], url, None, "extension")
+                _mark_inflight(h, check["id"])
+                _enqueue(DETONATE_QUEUE_URL, {"check_id": check["id"], "url": url})
+                out.append({"url": url, "id": check["id"], "cached": False, "status": "queued"})
+        except (BotoCoreError, ClientError) as e:
+            obs.log("links_failed", level="error", error=str(e))
+            raise HTTPException(503, "We couldn't queue these links. Please try again.")
+    obs.metric("ChecksSubmitted", sum(1 for c in out if not c["cached"]), Source="extension")
+    return {"checks": out}
+
+
+def _submit_text(text: str, source: str) -> dict:
     with obs.segment("api.submit"):
         urls = extract_urls(text, limit=MAX_LINKS)
         stored_text = redact(text)[:2000]
         submission_id = uuid.uuid4().hex[:12]
-        source = "loadtest" if loadtest else "web"
         out = []
         try:
             if not urls:  # no link: judge the wording alone, no sandbox needed
@@ -222,6 +305,65 @@ def config():
     ]}
 
 
+_insights_cache: dict = {"at": 0.0, "data": None}
+
+
+@app.get("/api/insights")
+def insights():
+    """Aggregates the last week of finished checks (cached for 30 s).
+
+    Reads at most 1,000 items from the "recent" index: enough for the demo;
+    at real volume this would move to a scheduled job writing a summary item."""
+    if _insights_cache["data"] and time.time() - _insights_cache["at"] < 30:
+        return _insights_cache["data"]
+    items, start = [], None
+    since = time.time() - KEEP_DAYS * 86400
+    while len(items) < 1000:
+        kw = {"ExclusiveStartKey": start} if start else {}
+        resp = table.query(IndexName="recent", ScanIndexForward=False, Limit=250,
+                           KeyConditionExpression=Key("kind").eq("check") & Key("created_at").gt(int(since)), **kw)
+        items += [aws.from_dynamo(i) for i in resp["Items"]]
+        start = resp.get("LastEvaluatedKey")
+        if not start:
+            break
+    done = [i for i in items if i.get("status") == "done" and i.get("source") != "loadtest"]
+    levels = collections.Counter((i.get("verdict") or {}).get("level", "unknown") for i in done)
+    brands, domains, tlds, sources = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
+    days: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    for i in done:
+        level = (i.get("verdict") or {}).get("level", "unknown")
+        ev = i.get("evidence") or {}
+        day = time.strftime("%Y-%m-%d", time.gmtime(float(i.get("created_at", 0))))
+        days[day][level] += 1
+        sources[i.get("source", "web")] += 1
+        if level in ("dangerous", "suspicious"):
+            if ev.get("brand"):
+                brands[ev["brand"]] += 1
+            dom = ev.get("final_domain") or host_of(i.get("url"))
+            if dom:
+                domains[dom] += 1
+                end = dom.rsplit(".", 1)[-1]
+                if "." in dom and not end.isdigit():  # skip IP addresses and local names
+                    tlds["." + end] += 1
+    data = {
+        "total": len(done),
+        "levels": dict(levels),
+        "sources": dict(sources),
+        "brands": brands.most_common(8),
+        "domains": domains.most_common(8),
+        "tlds": tlds.most_common(6),
+        "days": [{"day": d, **days[d]} for d in sorted(days)][-7:],
+        "median_seconds": _median([float((i.get("timings") or {}).get("total_s") or 0) for i in done if i.get("timings")]),
+    }
+    _insights_cache.update(at=time.time(), data=data)
+    return data
+
+
+def _median(xs: list[float]) -> float | None:
+    xs = sorted(x for x in xs if x > 0)
+    return round(xs[len(xs) // 2], 1) if xs else None
+
+
 def _browsers() -> dict | None:
     if not ecs:
         return None
@@ -284,6 +426,28 @@ def _cached_check(h: str) -> str | None:
     if item and float(item.get("expires_at", 0)) > time.time():
         return item["check_id"]
     return None
+
+
+def _inflight_check(h: str) -> str | None:
+    """A check of the same link that is still running (extension batches)."""
+    item = table.get_item(Key={"id": f"inflight#{h}"}).get("Item")
+    if item and float(item.get("expires_at", 0)) > time.time():
+        return item["check_id"]
+    return None
+
+
+def _mark_inflight(h: str, check_id: str) -> None:
+    now = time.time()
+    table.put_item(Item=aws.to_dynamo({"id": f"inflight#{h}", "kind": "inflight", "check_id": check_id,
+                                       "expires_at": now + CHECK_TIMEOUT_S, "ttl": int(now + 86400)}))
+
+
+def _brief(check_id: str) -> dict:
+    item = table.get_item(Key={"id": check_id}).get("Item")
+    if not item:
+        return {"status": "queued"}
+    v = aws.from_dynamo(item)
+    return {"status": v.get("status"), "verdict": v.get("verdict")}
 
 
 def _get(check_id: str) -> dict:

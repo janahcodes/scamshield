@@ -3,3 +3,7 @@ uvicorn[standard]==0.56.0
 boto3==1.44.23
 aws-xray-sdk==2.16.0
 segno==1.6.6
+python-multipart==0.0.34
+pillow==13.0.0
+zxing-cpp==3.2.2
+pytesseract==0.3.13
