@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3ecdf">
+  <title>ScamShield: inspection report</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- Shareable report: /c/<check id>. Someone can send this to a relative. -->
+  <div class="wrap">
+    <header class="mast">
+      <a class="logo" href="/"><span data-logo></span><span><b>ScamShield</b><small>The scam inspection desk</small></span></a>
+      <nav class="nav"><a href="/">Inspect a message</a></nav>
+    </header>
+    <section id="results" aria-live="polite" style="margin-top:70px"></section>
+    <footer><span>ScamShield · cloud computing capstone</span><a href="/">Check another message →</a></footer>
+  </div>
+  <script src="/static/ui.js"></script>
+  <script>
+    UI.mountLogo();
+    const id = location.pathname.split("/").pop();
+    fetch(`/api/checks/${id}`).then((r) => r.ok ? r.json() : null).then((c) => {
+      const box = document.getElementById("results");
+      if (!c) { box.append(UI.el("p", "error", "This report doesn't exist or has expired (reports are kept for 7 days).")); return; }
+      if (c.status !== "done") return UI.track(c.id, c.url, box, c.created_at);
+      const shell = UI.caseShell(c.id, c.url, c.created_at);
+      box.append(shell.c);
+      UI.renderVerdict(shell, c);
+    });
+  </script>
+</body>
+</html>

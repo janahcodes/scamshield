@@ -102,6 +102,12 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/c/{check_id}")
+def case_page(check_id: str):
+    """Shareable report for one check (the page loads the data itself)."""
+    return FileResponse(STATIC / "case.html")
+
+
 @app.get("/wall")
 def wall():
     return FileResponse(STATIC / "wall.html")

@@ -3,48 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ScamShield: live checks</title>
+  <title>ScamShield: the live inspection desk</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <!-- Shown on the projector during the demo: a QR code to submit, the live
-       pipeline (queue -> browsers -> verdicts) and every verdict as it lands. -->
+  <!-- Projected during the presentation: a QR code to hand in a message,
+       the live sorting line (queue -> sandbox browsers -> verdict desk) and
+       every stamped verdict as it lands. -->
   <div class="wall">
     <aside>
-      <a class="brand" href="/"><span data-shield></span>ScamShield</a>
-      <div class="qr-card">
-        <h2>Got a weird text?</h2>
-        <p>Scan to check it, live</p>
-        <div class="qr-frame" id="qr"></div>
+      <a class="logo" href="/"><span data-logo></span><span><b>ScamShield</b><small>The scam inspection desk</small></span></a>
+      <div class="postage"><div class="inner">
+        <span class="kicker">Got a strange text?</span>
+        <h2>Scan to hand it in</h2>
+        <div id="qr"></div>
         <div class="addr" id="addr"></div>
-      </div>
+      </div></div>
     </aside>
 
     <main>
-      <div class="kpis">
-        <div class="kpi"><b id="k-total">0</b><span>checks on screen</span></div>
-        <div class="kpi d"><b id="k-dangerous">0</b><span>dangerous</span></div>
-        <div class="kpi s"><b id="k-suspicious">0</b><span>suspicious</span></div>
-        <div class="kpi ok"><b id="k-safe">0</b><span>look safe</span></div>
+      <div class="wall-title">
+        <div><span class="kicker"><span class="live"></span>Live</span><h1>The inspection desk</h1></div>
+        <span class="kicker" id="clock"></span>
+      </div>
+      <div class="tally">
+        <div><b id="k-total">0</b><span>Inspected</span></div>
+        <div class="d"><b id="k-dangerous">0</b><span>Stamped dangerous</span></div>
+        <div class="s"><b id="k-suspicious">0</b><span>Suspicious</span></div>
+        <div class="ok"><b id="k-safe">0</b><span>Looks safe</span></div>
       </div>
 
-      <section class="pipeline">
-        <h3>Live pipeline</h3>
-        <div class="flow">
-          <div class="node" id="n-queue"><b id="waiting">0</b><span>links waiting in the queue</span></div>
-          <div class="pipe" id="p1"><i></i><i style="animation-delay:.45s"></i><i style="animation-delay:.9s"></i></div>
-          <div class="node" id="n-browsers"><b id="inflight">0</b><span>being opened right now</span><div class="browsers" id="browsers"></div></div>
-          <div class="pipe" id="p2"><i></i><i style="animation-delay:.45s"></i><i style="animation-delay:.9s"></i></div>
-          <div class="node" id="n-verdict"><b id="judging">0</b><span>waiting for a verdict</span></div>
-        </div>
-      </section>
+      <div class="line" aria-label="Live processing line">
+        <div class="belt still" id="belt"></div>
+        <div class="envelopes" id="envelopes"></div>
+        <div class="tray" id="t-queue"><b id="waiting">0</b><span>In tray<br>waiting for a browser</span></div>
+        <div class="tray" id="t-browsers"><b id="inflight">0</b><span>Under inspection<br>in sealed browsers</span><div class="browsers" id="browsers"></div></div>
+        <div class="tray" id="t-verdict"><b id="judging">0</b><span>At the verdict desk<br>being written up</span></div>
+      </div>
 
       <section class="feed" id="feed" aria-live="polite">
-        <div class="empty">No checks yet. Scan the code and paste a message you received.</div>
+        <div class="empty">Nothing on the desk yet. Scan the stamp and hand in a message you received.</div>
       </section>
     </main>
   </div>
-
   <script src="/static/ui.js"></script>
   <script src="/static/wall.js"></script>
 </body>

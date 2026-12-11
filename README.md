@@ -11,6 +11,8 @@ and a screenshot of what the page would have shown.
 
 > Capstone project, Cloud Computing Concepts (LIU, Fall 2026)
 
+![ScamShield home page](docs/images/home.jpg)
+
 ---
 
 ## The problem
@@ -35,8 +37,21 @@ an isolated environment built to absorb it.
   lower it, so text on a scam page can't talk its way to "safe".
 - **Shows the page without visiting it.** A screenshot from the sandbox comes
   back with the verdict.
+- **Shareable reports.** Every verdict has its own page (`/c/<id>`) that can
+  be sent to a relative who received the same message.
 - **Live presentation wall.** A QR code to submit from any phone, the live
   queue → browsers → verdict pipeline, and verdicts as they arrive.
+
+## Screens
+
+| Inspection report | Live inspection desk (presentation wall) |
+|---|---|
+| ![Report for a fake parcel-fee page](docs/images/report.jpg) | ![Live wall with QR code, processing line and verdicts](docs/images/wall.jpg) |
+
+The report shows the stamped verdict, what to do, each piece of evidence, the
+route the link took through redirects, and the screenshot taken by the sandbox.
+The wall shows the live queue, the sandbox browsers in use and every verdict as
+it lands.
 
 ## Architecture
 
