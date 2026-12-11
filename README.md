@@ -100,7 +100,8 @@ make test
    ```
 6. Confirm the subscription email from AWS SNS so alarms reach you.
 7. After that, pushes to `main` deploy through GitHub Actions. Set the repository secrets
-   `AWS_DEPLOY_ROLE_ARN`, `TF_STATE_BUCKET` and `ALERT_EMAIL`.
+   `AWS_DEPLOY_ROLE_ARN`, `TF_STATE_BUCKET` and `ALERT_EMAIL`, and the repository
+   variable `DEPLOY_ENABLED=true`.
 
 Checks after deploying:
 
