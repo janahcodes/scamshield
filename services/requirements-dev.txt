@@ -1,0 +1,8 @@
+# Everything needed to run all test suites locally and in CI.
+-r api/requirements.txt
+-r verdict/requirements.txt
+playwright==1.66.0
+pytest==9.2.0
+httpx==0.29.0
+moto[s3,sqs,dynamodb]==5.2.7
+-e shared
