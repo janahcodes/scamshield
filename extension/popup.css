@@ -17,6 +17,9 @@ header small { font: 11px ui-monospace, "SF Mono", Menlo, monospace; color: rgba
 .counts b { display: block; font-weight: 200; font-size: 32px; line-height: 1; letter-spacing: -.03em; }
 .counts .flag b { color: #ffb27f; }
 .counts span { font: 11px ui-monospace, "SF Mono", Menlo, monospace; color: rgba(242, 238, 232, .5); }
+.sites { display: grid; gap: 2px; margin: 12px 0 0; padding: 6px 4px; border: 1px solid rgba(255, 255, 255, .13); border-radius: 16px; background: rgba(255, 255, 255, .04); }
+.sites label { display: flex; align-items: center; gap: 10px; padding: 6px 10px; cursor: pointer; color: rgba(242, 238, 232, .85); }
+.sites input { accent-color: #ff8a4c; width: 15px; height: 15px; margin: 0; }
 .where { color: rgba(242, 238, 232, .6); font-size: 12.5px; }
 details summary { cursor: pointer; color: rgba(242, 238, 232, .8); }
 details label { display: block; margin: 10px 0 4px; font-size: 12px; color: rgba(242, 238, 232, .6); }

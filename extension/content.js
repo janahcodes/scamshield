@@ -1,14 +1,21 @@
-// ScamShield content script: finds links in chats and inboxes, marks each one
-// with a small stamp, and stops the click when a link has been found dangerous.
+// ScamShield content script: finds links in WhatsApp Web, Instagram and Gmail,
+// marks each one with a small stamp, and stops the click when a link has been
+// found dangerous. It also catches disguised links: link text that shows one
+// address while the link really goes somewhere else, a classic email trick.
 (() => {
+  // Which site this is, for the per-site switches in the popup. The demo
+  // pages say which real site they stand in for.
+  const SITE = { "web.whatsapp.com": "whatsapp", "www.instagram.com": "instagram", "mail.google.com": "gmail" }[location.hostname]
+    || document.documentElement.dataset.ssDemo || "whatsapp";
   const LABEL = { dangerous: "Dangerous", suspicious: "Suspicious", likely_safe: "Looks safe", unknown: "Not verified" };
   // Big, well-known sites are not sent for checking. Exact host or a
   // subdomain only: "paypal.com.secure-login.top" does not count as paypal.com.
-  const SKIP = ["google.com", "youtube.com", "whatsapp.com", "whatsapp.net", "instagram.com", "facebook.com",
-    "messenger.com", "fbcdn.net", "cdninstagram.com", "telegram.org", "t.me", "microsoft.com", "live.com",
-    "office.com", "apple.com", "wikipedia.org", "gstatic.com", "googleusercontent.com"];
+  const SKIP = ["google.com", "youtube.com", "gmail.com", "whatsapp.com", "whatsapp.net", "wa.me", "instagram.com",
+    "facebook.com", "fbcdn.net", "cdninstagram.com", "microsoft.com", "apple.com", "wikipedia.org", "gstatic.com",
+    "googleusercontent.com"];
   // Social sites wrap outgoing links in their own redirector; check the real target.
-  const WRAPPERS = { "l.instagram.com": "u", "l.facebook.com": "u", "lm.facebook.com": "u", "www.google.com": "q", "l.messenger.com": "u" };
+  // (Instagram DMs and bios use l.instagram.com; Gmail sometimes uses google.com/url.)
+  const WRAPPERS = { "l.instagram.com": "u", "l.facebook.com": "u", "lm.facebook.com": "u", "www.google.com": "q" };
 
   const state = new WeakMap();      // <a> -> real url
   const results = new Map();        // url -> result from the service worker
@@ -40,6 +47,32 @@
     return b;
   }
 
+  // ---- disguised links ------------------------------------------------
+  // The address written in the link's text, if the text is an address.
+  function shownHost(a) {
+    const t = (a.textContent || "").trim();
+    if (!t || t.length > 200 || /\s/.test(t)) return null;
+    const m = t.match(/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/:?#]|$)/i);
+    return m ? m[1].toLowerCase().replace(/^www\./, "") : null;
+  }
+  const sameSite = (shown, real) => shown === real || shown.endsWith("." + real) || real.endsWith("." + shown);
+
+  // The verdict to show for this <a>: the service's, raised to Suspicious
+  // when the text names a different site from where the link really ends up.
+  // "Really ends up" is the sandbox's final address after every redirect, so
+  // an email's click-tracking redirect back to the same site is not flagged.
+  // The link text is compared here in the browser and is never sent anywhere.
+  function verdictFor(a, r) {
+    const v = r.verdict || {};
+    const shown = shownHost(a), real = r.final_domain;
+    if (!shown || !real || sameSite(shown, real)) return v;
+    const note = `The link text shows ${shown}, but it actually takes you to ${real}.`;
+    if (v.level === "dangerous" || v.level === "suspicious") return { ...v, explanation: `${note} ${v.explanation || ""}`.trim() };
+    return { level: "suspicious", headline: "This link is disguised",
+      explanation: `${note} Scam emails do this to make a fake site look like one you trust.`,
+      advice: `If you need ${shown}, type the address yourself instead of using this link.` };
+  }
+
   function paint(a, url) {
     const r = results.get(url);
     const b = badgeFor(a);
@@ -48,18 +81,19 @@
       b.textContent = r && r.status === "timed_out" ? LABEL.unknown : "Checking";
       return;
     }
-    const level = (r.verdict && r.verdict.level) || "unknown";
+    const v = verdictFor(a, r);
+    const level = v.level || "unknown";
     b.className = `ss-badge ss-${level}`;
-    b.textContent = LABEL[level] || LABEL.unknown;
-    b.title = r.verdict ? r.verdict.headline : "";
+    b.textContent = v.headline === "This link is disguised" ? "Disguised" : (LABEL[level] || LABEL.unknown);
+    b.title = v.headline || "";
     a.dataset.ssLevel = level;
   }
 
-  function popover(badge, url) {
+  function popover(badge, a, url) {
     closePopover();
     const r = results.get(url);
     if (!r || r.status !== "done") return;
-    const v = r.verdict || {};
+    const v = verdictFor(a, r);
     const p = document.createElement("div");
     p.className = `ss-pop ss-${v.level}`;
     const h = document.createElement("b"); h.textContent = v.headline || "";
@@ -76,7 +110,7 @@
   // Full-page warning when someone clicks a link we've found dangerous or suspicious.
   function warn(a, url) {
     const r = results.get(url);
-    const v = r.verdict || {};
+    const v = verdictFor(a, r);
     const wrap = document.createElement("div");
     wrap.className = "ss-stop";
     wrap.innerHTML = `<div class="ss-card" role="alertdialog" aria-modal="true">
@@ -102,7 +136,7 @@
     if (badge) {
       e.preventDefault(); e.stopPropagation();
       const a = badge.previousElementSibling;
-      if (a && state.has(a)) popover(badge, state.get(a));
+      if (a && state.has(a)) popover(badge, a, state.get(a));
       return;
     }
     if (!e.target.closest || !e.target.closest(".ss-pop")) closePopover();
@@ -149,7 +183,7 @@
   }
 
   chrome.runtime.sendMessage({ type: "settings" }).then((s) => {
-    enabled = s ? s.enabled : true;
+    enabled = s ? s.enabled && (s.sites || {})[SITE] !== false : true;
     if (!enabled) return;
     scan(document);
     new MutationObserver((muts) => {

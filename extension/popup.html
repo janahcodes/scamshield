@@ -11,7 +11,12 @@
     <div><b id="checked">0</b><span>links inspected</span></div>
     <div class="flag"><b id="flagged">0</b><span>scams caught</span></div>
   </div>
-  <p class="where">Works on WhatsApp Web, Instagram, Messenger, Gmail, Outlook and Telegram Web. Only link addresses are sent for checking, never your messages.</p>
+  <div class="sites">
+    <label><input type="checkbox" data-site="whatsapp"><span>WhatsApp Web</span></label>
+    <label><input type="checkbox" data-site="instagram"><span>Instagram</span></label>
+    <label><input type="checkbox" data-site="gmail"><span>Gmail</span></label>
+  </div>
+  <p class="where">Only link addresses are sent for checking, never your messages. Disguised links are spotted in your browser.</p>
   <details>
     <summary>Settings</summary>
     <label for="api">ScamShield server</label>

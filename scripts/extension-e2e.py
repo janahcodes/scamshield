@@ -8,7 +8,9 @@ compose network so it can reach the API and the demo pages:
 
 It loads the extension, opens the demo group chat, waits for every link to
 get its stamp, checks the verdicts, and clicks the scam link to make sure
-the warning stops it.
+the warning stops it. Then it opens the demo inbox and checks that a link
+whose text shows one site but leads to another is stamped "Disguised", and
+that switching Gmail off in the popup settings stops the checks there.
 """
 import json
 import shutil
@@ -21,6 +23,7 @@ from playwright.sync_api import sync_playwright
 
 API = "http://api:8000"
 CHAT = "http://demo-sites/chat.html?fresh=1"  # new links: real sandbox runs, no cache
+INBOX = "http://demo-sites/inbox.html?fresh=1"
 OUT = Path("/out")
 
 
@@ -30,7 +33,7 @@ def patched_extension() -> str:
     shutil.copytree("/ext", d)
     m = json.loads((d / "manifest.json").read_text())
     m["host_permissions"].append(f"{API}/*")
-    m["content_scripts"][0]["matches"].append("http://demo-sites/chat.html*")
+    m["content_scripts"][0]["matches"] += ["http://demo-sites/chat.html*", "http://demo-sites/inbox.html*"]
     (d / "manifest.json").write_text(json.dumps(m))
     return str(d)
 
@@ -71,10 +74,41 @@ def main() -> int:
         page.wait_for_timeout(600)
         stopped = len(ctx.pages) == pages_before  # the scam page didn't open
         page.screenshot(path=str(OUT / "extension-warning.jpg"), type="jpeg", quality=85)
+        print("interstitial shown and link blocked:", stopped)
+
+        # Email: a disguised link and a scam button.
+        inbox = ctx.new_page()
+        inbox.goto(INBOX)
+        inbox.wait_for_function(
+            "document.querySelectorAll('.ss-badge').length >= 3 && "
+            "[...document.querySelectorAll('.ss-badge')].every(b => !b.classList.contains('ss-checking'))",
+            timeout=240_000)
+        mail = inbox.eval_on_selector_all(".ss-badge", "bs => bs.map(b => [b.previousElementSibling.textContent.trim(), b.textContent])")
+        for text, label in mail:
+            print(f"  {label:<12} {text}")
+        labels = dict(mail)
+        mail_ok = (labels.get("www.parcelpoint.com/account") == "Disguised"
+                   and labels.get("Pay now and reschedule") == "Dangerous"
+                   and labels.get("the recipe") == "Looks safe")
+        inbox.click("a:has-text('www.parcelpoint.com/account')")
+        inbox.wait_for_selector(".ss-stop .ss-card", timeout=5_000)
+        warning = inbox.text_content(".ss-stop .ss-exp") or ""
+        mail_ok = mail_ok and "actually takes you to demo-sites" in warning
+        inbox.wait_for_timeout(400)
+        inbox.screenshot(path=str(OUT / "extension-disguised.jpg"), type="jpeg", quality=85)
+        print("disguised link caught:", mail_ok)
+
+        # Per-site switch: with Gmail off, the inbox gets no stamps.
+        worker.evaluate("chrome.storage.sync.set({sites: {gmail: false}})")
+        off = ctx.new_page()
+        off.goto(INBOX)
+        off.wait_for_timeout(3000)
+        switch_ok = off.eval_on_selector_all(".ss-badge", "bs => bs.length") == 0
+        print("Gmail switch respected:", switch_ok)
         ctx.close()
-    print("interstitial shown and link blocked:", stopped)
-    print("PASS" if ok and stopped else "FAIL")
-    return 0 if ok and stopped else 1
+    passed = ok and stopped and mail_ok and switch_ok
+    print("PASS" if passed else "FAIL")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

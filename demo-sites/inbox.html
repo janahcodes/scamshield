@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-ss-demo="gmail">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Postbox · Inbox</title>
+  <!-- A made-up web mail app for demonstrating the ScamShield browser
+       extension on email: one scam, one disguised link, one ordinary email. -->
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; display: grid; grid-template-columns: 220px 340px 1fr; font: 14px/1.5 system-ui, sans-serif; background: #f4f6f9; color: #1f2733; }
+    nav { padding: 18px 14px; }
+    nav h1 { margin: 0 6px 18px; font-size: 20px; color: #c2410c; letter-spacing: -.01em; }
+    nav div { padding: 7px 12px; border-radius: 999px; color: #4b5563; }
+    nav div.on { background: #fde7d9; color: #9a3412; font-weight: 600; }
+    ul { list-style: none; margin: 0; padding: 0; background: #fff; border-left: 1px solid #e3e7ee; border-right: 1px solid #e3e7ee; overflow-y: auto; }
+    li { padding: 12px 16px; border-bottom: 1px solid #eef1f5; cursor: pointer; }
+    li.on { background: #f6f1ec; }
+    li b { display: block; }
+    li span { display: block; color: #6b7280; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    main { padding: 26px 34px; overflow-y: auto; background: #fff; }
+    main h2 { margin: 0 0 6px; font-size: 21px; font-weight: 500; }
+    .from { color: #6b7280; font-size: 13px; margin-bottom: 18px; }
+    .body { max-width: 620px; }
+    .body a { color: #1d4ed8; }
+    .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; background: #4b1e8a; color: #fff !important; text-decoration: none; }
+    hr { border: 0; border-top: 1px solid #eef1f5; margin: 28px 0; }
+  </style>
+</head>
+<body>
+  <nav>
+    <h1>Postbox</h1>
+    <div class="on">Inbox</div><div>Starred</div><div>Sent</div><div>Spam</div>
+  </nav>
+  <ul id="list"></ul>
+  <main id="mail"></main>
+  <script>
+    // Locally the sandbox reaches these pages as http://demo-sites; in AWS
+    // they're on the same S3 website as this page.
+    const base = location.hostname === "localhost" || location.hostname === "127.0.0.1" ? "http://demo-sites" : location.origin;
+    const q = new URLSearchParams(location.search).has("fresh") ? `?c=${Date.now().toString(36)}` : "";
+    const mails = [
+      { from: "ParcelPoint Support", addr: "support@parcelpoint-notice.top", subject: "Action needed: your account will be closed",
+        body: `<p>Hello,</p><p>We noticed unusual sign-in activity on your ParcelPoint account. To keep it open, confirm your details at
+          <a href="${base}/recipes.html${q}">www.parcelpoint.com/account</a> within 24 hours.</p><p>ParcelPoint Security Team</p>` },
+      { from: "ParcelPoint", addr: "no-reply@parcelpoint-fees.top", subject: "Your package is on hold ($1.99 fee)",
+        body: `<p>Your package #PP8841207 could not be delivered. A redelivery fee of <b>$1.99</b> is due.</p>
+          <p><a class="btn" href="${base}/go.html${q}">Pay now and reschedule</a></p>` },
+      { from: "Grandpa Joe", addr: "joe@example.org", subject: "That lemon cake",
+        body: `<p>Here it is, as promised: <a href="${base}/recipes.html${q ? q + "-r" : "?r=1"}">the recipe</a>. See you Sunday!</p>` },
+    ];
+    const list = document.getElementById("list"), mail = document.getElementById("mail");
+    mails.forEach((m, i) => {
+      const li = document.createElement("li");
+      li.className = i === 0 ? "on" : "";
+      li.innerHTML = `<b></b><span></span>`;
+      li.querySelector("b").textContent = m.from;
+      li.querySelector("span").textContent = m.subject;
+      list.append(li);
+    });
+    // The whole inbox opened as one long thread, so every link is on screen.
+    mail.innerHTML = mails.map((m) => `<h2>${m.subject}</h2><div class="from">${m.from} &lt;${m.addr}&gt;</div><div class="body">${m.body}</div>`).join("<hr>");
+  </script>
+</body>
+</html>

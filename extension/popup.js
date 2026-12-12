@@ -2,14 +2,23 @@
 const $ = (id) => document.getElementById(id);
 
 async function load() {
-  const s = await chrome.storage.sync.get({ enabled: true, apiBase: "http://localhost:8090" });
+  const s = await chrome.storage.sync.get({ enabled: true, apiBase: "http://localhost:8090", sites: {} });
   const c = await chrome.storage.local.get({ checked: 0, flagged: 0 });
   $("enabled").checked = s.enabled;
   $("state").textContent = s.enabled ? "Checking links" : "Paused";
   $("api").value = s.apiBase;
   $("checked").textContent = c.checked;
   $("flagged").textContent = c.flagged;
+  document.querySelectorAll("[data-site]").forEach((box) => { box.checked = s.sites[box.dataset.site] !== false; });
 }
+
+// Per-site switches: someone may want Gmail checked but not their chats.
+document.querySelectorAll("[data-site]").forEach((box) => box.addEventListener("change", async () => {
+  const { sites = {} } = await chrome.storage.sync.get("sites");
+  sites[box.dataset.site] = box.checked;
+  await chrome.storage.sync.set({ sites });
+  $("state").textContent = "Saved (reload open tabs)";
+}));
 
 $("enabled").addEventListener("change", async (e) => {
   await chrome.storage.sync.set({ enabled: e.target.checked });

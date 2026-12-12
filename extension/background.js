@@ -1,14 +1,16 @@
 // ScamShield service worker: the only part that talks to the API.
 // Content scripts send it the links they see; it answers with what is known
 // about each one. Only link addresses leave the browser, never message text.
-const DEFAULTS = { apiBase: "http://localhost:8090", enabled: true };
+const DEFAULTS = { apiBase: "http://localhost:8090", enabled: true,
+  sites: { whatsapp: true, instagram: true, gmail: true } };
 const RESULT_TTL_MS = 6 * 60 * 60 * 1000;
 
 async function settings() {
-  return { ...DEFAULTS, ...(await chrome.storage.sync.get(["apiBase", "enabled"])) };
+  const s = await chrome.storage.sync.get(["apiBase", "enabled", "sites"]);
+  return { ...DEFAULTS, ...s, sites: { ...DEFAULTS.sites, ...(s.sites || {}) } };
 }
 
-// url -> {id, status, verdict, at}; kept in session storage so it survives
+// url -> {id, status, verdict, final_domain, at}; kept in session storage so it survives
 // the service worker being stopped, but not a browser restart.
 async function known() {
   return (await chrome.storage.session.get("results")).results || {};
@@ -55,7 +57,7 @@ async function lookup(urls) {
   }
   for (let i = 0; i < toSend.length; i += 20) {   // API batch limit
     for (const c of await post(apiBase, toSend.slice(i, i + 20))) {
-      fresh[c.url] = { id: c.id, status: c.status, verdict: c.verdict || null, at: now };
+      fresh[c.url] = { id: c.id, status: c.status, verdict: c.verdict || null, final_domain: c.final_domain || null, at: now };
     }
   }
   // Ask the API's normalised URL back under the address the page used.
@@ -66,7 +68,7 @@ async function lookup(urls) {
   });
   for (const u of toPoll) {
     const c = await refresh(apiBase, cache[u].id);
-    if (c) fresh[u] = { id: c.id, status: c.status, verdict: c.verdict, at: cache[u].at };
+    if (c) fresh[u] = { id: c.id, status: c.status, verdict: c.verdict, final_domain: c.evidence?.final_domain || null, at: cache[u].at };
   }
   await remember(fresh);
   const all = { ...cache, ...fresh };
