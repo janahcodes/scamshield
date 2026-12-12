@@ -10,3 +10,4 @@ backend.hcl
 .env
 .DS_Store
 infra/live/.build/
+dist/

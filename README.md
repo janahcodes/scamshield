@@ -168,7 +168,7 @@ services/
 extension/    Chrome extension: content script, service worker, popup
 infra/        Terraform (bootstrap: state + CI role; live: the system)
 demo-sites/   fictional "ParcelPoint" scam pages used for demos and load tests
-scripts/      accuracy evaluation, load test, smoke test, isolation test, extension test, image build
+scripts/      accuracy evaluation, extension packaging, load test, smoke test, isolation test, extension test, image build
 docs/         concept and architecture
 ```
 
@@ -187,3 +187,7 @@ To try the extension, load the `extension/` folder in Chrome
 (chrome://extensions, Developer mode, Load unpacked) and open
 http://localhost:8081/chat.html or http://localhost:8081/inbox.html.
 The demo pages use a fictional brand, so nothing imitates a real company.
+
+For a deployed system, `scripts/package-extension.sh` builds a copy of the
+extension that talks to the deployed server (from `terraform output app_url`)
+in `dist/scamshield-extension/`.
