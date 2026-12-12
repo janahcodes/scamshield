@@ -42,6 +42,12 @@ locals {
       dimensions  = { Service = "verdict", Outcome = "error" }
       threshold   = 5, periods = 1, period = 600
     }
+    scheduler-errors = {
+      description = "The scheduled function (trends summary, phishing feed) kept failing for 15 minutes"
+      namespace   = "AWS/Lambda", metric = "Errors", stat = "Sum"
+      dimensions  = { FunctionName = aws_lambda_function.scheduler.function_name }
+      threshold   = 0, periods = 3, period = 300
+    }
     slow-verdicts = {
       description = "Median time from paste to verdict is over 60 seconds"
       namespace   = local.ns, metric = "TimeToVerdictSeconds", stat = "p50"

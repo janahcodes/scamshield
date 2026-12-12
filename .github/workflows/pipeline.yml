@@ -33,7 +33,7 @@ jobs:
         working-directory: services # the file's paths are relative to services/
       - name: unit tests
         run: |
-          for svc in shared api sandbox verdict; do
+          for svc in shared api sandbox verdict scheduler; do
             (cd services/$svc && python -m pytest)
           done
       - uses: hashicorp/setup-terraform@v4

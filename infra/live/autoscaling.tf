@@ -6,7 +6,7 @@ resource "aws_appautoscaling_target" "sandbox" {
   service_namespace  = "ecs"
   resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.sandbox.name}"
   scalable_dimension = "ecs:service:DesiredCount"
-  min_capacity       = 1
+  min_capacity       = var.sandbox_min_tasks
   max_capacity       = var.sandbox_max_tasks
 }
 
@@ -64,6 +64,67 @@ resource "aws_appautoscaling_policy" "sandbox_backlog" {
         return_data = true
       }
     }
+  }
+}
+
+# Scale to zero (sandbox_min_tasks = 0). Target tracking multiplies the
+# current task count, so on its own it can never go from 0 to 1. The API
+# starts the first task the moment a link arrives (ecs:UpdateService); this
+# alarm is the backup if that call fails: links waiting and no task running.
+resource "aws_appautoscaling_policy" "sandbox_wake" {
+  count              = var.sandbox_min_tasks == 0 ? 1 : 0
+  name               = "wake-from-zero"
+  policy_type        = "StepScaling"
+  service_namespace  = aws_appautoscaling_target.sandbox.service_namespace
+  resource_id        = aws_appautoscaling_target.sandbox.resource_id
+  scalable_dimension = aws_appautoscaling_target.sandbox.scalable_dimension
+
+  step_scaling_policy_configuration {
+    adjustment_type         = "ExactCapacity"
+    cooldown                = 60
+    metric_aggregation_type = "Maximum"
+    step_adjustment {
+      metric_interval_lower_bound = 0
+      scaling_adjustment          = 1
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "sandbox_wake" {
+  count               = var.sandbox_min_tasks == 0 ? 1 : 0
+  alarm_name          = "${local.name}-sandbox-wake"
+  alarm_description   = "Links are waiting and no sandbox task is running: start one"
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  threshold           = 1
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_appautoscaling_policy.sandbox_wake[0].arn]
+
+  metric_query {
+    id = "waiting"
+    metric {
+      namespace   = "AWS/SQS"
+      metric_name = "ApproximateNumberOfMessagesVisible"
+      dimensions  = { QueueName = aws_sqs_queue.main["detonate"].name }
+      period      = 60
+      stat        = "Maximum"
+    }
+  }
+  metric_query {
+    id = "tasks"
+    metric {
+      namespace   = "ECS/ContainerInsights"
+      metric_name = "RunningTaskCount"
+      dimensions  = { ClusterName = aws_ecs_cluster.main.name, ServiceName = aws_ecs_service.sandbox.name }
+      period      = 60
+      stat        = "Average"
+    }
+  }
+  metric_query {
+    id          = "cold"
+    label       = "Links waiting with no sandbox running"
+    expression  = "IF(waiting > 0 AND FILL(tasks, 0) < 1, 1, 0)"
+    return_data = true
   }
 }
 

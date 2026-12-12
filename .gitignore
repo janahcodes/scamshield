@@ -9,3 +9,4 @@ terraform.tfvars
 backend.hcl
 .env
 .DS_Store
+infra/live/.build/

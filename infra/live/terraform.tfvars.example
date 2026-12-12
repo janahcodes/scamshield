@@ -2,3 +2,5 @@
 alert_email = "you@example.com"
 # certificate_arn = "arn:aws:acm:us-east-2:123456789012:certificate/..."
 # ai_provider     = "none"   # run without AI (rules-only verdicts)
+# sandbox_min_tasks = 0      # scale browsers to zero when idle (saves ~$36/month, ~1 min cold start)
+# monthly_budget_usd = 60

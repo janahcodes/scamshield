@@ -16,6 +16,7 @@ and an SQS message; the isolated sandbox workers do the dangerous part.
 from __future__ import annotations
 
 import collections
+import hashlib
 import json
 import os
 import threading
@@ -32,7 +33,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from scamshield_common import aws, obs
-from scamshield_common.urls import extract_urls, host_of, redact, url_hash
+from scamshield_common import insights as summary
+from scamshield_common.urls import extract_urls, redact, url_hash
 
 from . import images
 
@@ -52,7 +54,9 @@ CACHE_HOURS = float(os.environ.get("CACHE_HOURS", "24"))
 CHECK_TIMEOUT_S = int(os.environ.get("CHECK_TIMEOUT_S", "300"))
 KEEP_DAYS = int(os.environ.get("KEEP_DAYS", "7"))
 DEMO_BASE_URL = os.environ.get("DEMO_BASE_URL", "").rstrip("/")  # fictional test pages, for the sample buttons
+SUMMARY_MAX_AGE_S = 900  # older than three missed scheduled runs: compute it here instead
 ECS_CLUSTER = os.environ.get("ECS_CLUSTER", "")  # set in AWS: the wall shows how many browsers are running
+SANDBOX_WAKE = os.environ.get("SANDBOX_WAKE", "0") == "1"  # scale to zero: start a browser when a link arrives
 
 STATIC = Path(__file__).parent / "static"
 
@@ -74,8 +78,12 @@ class LinksIn(BaseModel):
 
 
 # ------------------------------------------------------------ rate limiting
-# A per-task, per-IP sliding window. Good enough to stop one person flooding
-# the demo; a real deployment would use AWS WAF rate-based rules at the ALB.
+# One counter per connection per minute, kept in DynamoDB so every API task
+# shares it and a deploy doesn't reset it. ADD is atomic, so two tasks
+# counting the same person at once can't both slip under the limit. The IP
+# is stored hashed, and the counters delete themselves (TTL) after two minutes.
+# If DynamoDB can't be reached we fall back to a per-task count in memory
+# rather than turning every visitor away.
 _hits: dict[str, collections.deque] = collections.defaultdict(collections.deque)
 _hits_lock = threading.Lock()
 
@@ -86,8 +94,21 @@ def _client_ip(request: Request) -> str:
 
 
 def _rate_limited(ip: str, bucket: str = "web", limit: int | None = None) -> bool:
-    now = time.time()
     limit = limit or RATE_LIMIT_PER_MIN
+    now = time.time()
+    minute = int(now // 60)
+    who = hashlib.sha256(f"{bucket}:{ip}".encode()).hexdigest()[:16]
+    try:
+        resp = table.update_item(
+            Key={"id": f"rate#{who}#{minute}"},
+            UpdateExpression="ADD hits :one SET #ttl = if_not_exists(#ttl, :ttl)",
+            ExpressionAttributeNames={"#ttl": "ttl"},
+            ExpressionAttributeValues={":one": 1, ":ttl": minute * 60 + 120},
+            ReturnValues="UPDATED_NEW",
+        )
+        return int(resp["Attributes"]["hits"]) > limit
+    except (BotoCoreError, ClientError) as e:
+        obs.log("rate_limit_fallback", level="warning", error=str(e))
     with _hits_lock:
         q = _hits[f"{bucket}:{ip}"]
         while q and q[0] < now - 60:
@@ -310,58 +331,16 @@ _insights_cache: dict = {"at": 0.0, "data": None}
 
 @app.get("/api/insights")
 def insights():
-    """Aggregates the last week of finished checks (cached for 30 s).
+    """The last week of finished checks, summarised.
 
-    Reads at most 1,000 items from the "recent" index: enough for the demo;
-    at real volume this would move to a scheduled job writing a summary item."""
+    In AWS a scheduled Lambda function writes this summary every five
+    minutes, so a page view is one key lookup. Without a fresh summary (local
+    development) the API computes it itself. Either way, cached for 30 s."""
     if _insights_cache["data"] and time.time() - _insights_cache["at"] < 30:
         return _insights_cache["data"]
-    items, start = [], None
-    since = time.time() - KEEP_DAYS * 86400
-    while len(items) < 1000:
-        kw = {"ExclusiveStartKey": start} if start else {}
-        resp = table.query(IndexName="recent", ScanIndexForward=False, Limit=250,
-                           KeyConditionExpression=Key("kind").eq("check") & Key("created_at").gt(int(since)), **kw)
-        items += [aws.from_dynamo(i) for i in resp["Items"]]
-        start = resp.get("LastEvaluatedKey")
-        if not start:
-            break
-    done = [i for i in items if i.get("status") == "done" and i.get("source") != "loadtest"]
-    levels = collections.Counter((i.get("verdict") or {}).get("level", "unknown") for i in done)
-    brands, domains, tlds, sources = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
-    days: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
-    for i in done:
-        level = (i.get("verdict") or {}).get("level", "unknown")
-        ev = i.get("evidence") or {}
-        day = time.strftime("%Y-%m-%d", time.gmtime(float(i.get("created_at", 0))))
-        days[day][level] += 1
-        sources[i.get("source", "web")] += 1
-        if level in ("dangerous", "suspicious"):
-            if ev.get("brand"):
-                brands[ev["brand"]] += 1
-            dom = ev.get("final_domain") or host_of(i.get("url"))
-            if dom:
-                domains[dom] += 1
-                end = dom.rsplit(".", 1)[-1]
-                if "." in dom and not end.isdigit():  # skip IP addresses and local names
-                    tlds["." + end] += 1
-    data = {
-        "total": len(done),
-        "levels": dict(levels),
-        "sources": dict(sources),
-        "brands": brands.most_common(8),
-        "domains": domains.most_common(8),
-        "tlds": tlds.most_common(6),
-        "days": [{"day": d, **days[d]} for d in sorted(days)][-7:],
-        "median_seconds": _median([float((i.get("timings") or {}).get("total_s") or 0) for i in done if i.get("timings")]),
-    }
+    data = summary.load(table, max_age_s=SUMMARY_MAX_AGE_S) or summary.compute(table, KEEP_DAYS)
     _insights_cache.update(at=time.time(), data=data)
     return data
-
-
-def _median(xs: list[float]) -> float | None:
-    xs = sorted(x for x in xs if x > 0)
-    return round(xs[len(xs) // 2], 1) if xs else None
 
 
 def _browsers() -> dict | None:
@@ -418,6 +397,30 @@ def _enqueue(queue_url: str, body: dict) -> None:
     with obs.subsegment("enqueue"):
         sqs.send_message(QueueUrl=queue_url, MessageBody=json.dumps(body),
                          MessageAttributes=aws.message_attrs(obs.trace_header()))
+    if queue_url == DETONATE_QUEUE_URL:
+        _wake_sandbox()
+
+
+_last_wake_check = {"at": 0.0}
+
+
+def _wake_sandbox() -> None:
+    """With scale to zero, start the first browser as soon as a link is queued.
+
+    Waiting for CloudWatch to notice the queue would add a minute or more on
+    top of the task's own start-up. Looked up at most every 20 s per API task;
+    if the call fails, a CloudWatch alarm starts the task instead."""
+    if not (SANDBOX_WAKE and ecs) or time.time() - _last_wake_check["at"] < 20:
+        return
+    _last_wake_check["at"] = time.time()
+    try:
+        svc = ecs.describe_services(cluster=ECS_CLUSTER, services=["sandbox"])["services"][0]
+        if svc["desiredCount"] == 0:
+            ecs.update_service(cluster=ECS_CLUSTER, service="sandbox", desiredCount=1)
+            obs.metric("SandboxColdStarts", 1)
+            obs.log("sandbox_woken")
+    except (BotoCoreError, ClientError, IndexError, KeyError) as e:
+        obs.log("sandbox_wake_failed", level="warning", error=str(e))
 
 
 def _cached_check(h: str) -> str | None:
@@ -447,7 +450,10 @@ def _brief(check_id: str) -> dict:
     if not item:
         return {"status": "queued"}
     v = aws.from_dynamo(item)
-    return {"status": v.get("status"), "verdict": v.get("verdict")}
+    # final_domain: where the link really ends up after redirects. The
+    # extension compares it with the address shown in the link's text.
+    return {"status": v.get("status"), "verdict": v.get("verdict"),
+            "final_domain": (v.get("evidence") or {}).get("final_domain")}
 
 
 def _get(check_id: str) -> dict:

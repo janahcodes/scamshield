@@ -4,7 +4,7 @@ venv:
 	python3.12 -m venv .venv && cd services && ../.venv/bin/pip install -r requirements-dev.txt
 
 test:
-	@for svc in shared api sandbox verdict; do (cd services/$$svc && ../../.venv/bin/python -m pytest) || exit 1; done
+	@for svc in shared api sandbox verdict scheduler; do (cd services/$$svc && ../../.venv/bin/python -m pytest) || exit 1; done
 
 up:
 	docker compose up -d --build

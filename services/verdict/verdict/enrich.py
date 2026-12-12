@@ -3,8 +3,9 @@
 - registered domain: "secure.usps.com.track-help.top" -> "track-help.top"
 - domain age: from RDAP, the public registration database (the modern WHOIS).
   Scam sites are usually days or weeks old.
-- phishing feed: OpenPhish's free community list of live phishing URLs,
-  downloaded once an hour.
+- phishing feed: OpenPhish's free community list of live phishing URLs.
+  In AWS a scheduled Lambda function saves it to S3 every hour and the
+  workers read that copy (FEED_BUCKET); locally they download it directly.
 All lookups have short timeouts and fail soft: a missing fact lowers
 confidence but never blocks a verdict.
 """
@@ -23,6 +24,8 @@ from scamshield_common import obs
 
 RDAP_URL = os.environ.get("RDAP_URL", "https://rdap.org/domain/{domain}")
 FEED_URL = os.environ.get("FEED_URL", "https://openphish.com/feed.txt")
+FEED_BUCKET = os.environ.get("FEED_BUCKET", "")
+FEED_KEY = os.environ.get("FEED_KEY", "feeds/openphish.txt")
 FEED_REFRESH_S = 3600
 TIMEOUT_S = 5
 
@@ -83,17 +86,24 @@ def feed_match(urls: list[str], hosts: list[str]) -> bool:
     return any(h in _feed_hosts for h in hosts if h)
 
 
+def _download_feed() -> bytes:
+    if FEED_BUCKET:
+        from scamshield_common import aws
+        return aws.client("s3").get_object(Bucket=FEED_BUCKET, Key=FEED_KEY)["Body"].read()
+    with urllib.request.urlopen(FEED_URL, timeout=10) as r:
+        return r.read()
+
+
 def _refresh_feed() -> None:
     global _feed, _feed_hosts, _feed_loaded_at
-    if not FEED_URL or time.time() - _feed_loaded_at < FEED_REFRESH_S:
+    if not (FEED_URL or FEED_BUCKET) or time.time() - _feed_loaded_at < FEED_REFRESH_S:
         return
     with _feed_lock:
         if time.time() - _feed_loaded_at < FEED_REFRESH_S:
             return
         _feed_loaded_at = time.time()  # also after a failure: retry in an hour, not per message
         try:
-            with urllib.request.urlopen(FEED_URL, timeout=10) as r:
-                lines = r.read().decode("utf-8", "replace").split()
+            lines = _download_feed().decode("utf-8", "replace").split()
             from urllib.parse import urlsplit
             _feed = {line.strip().rstrip("/") for line in lines if line.startswith("http")}
             # Only whole hosts that exist just for phishing; a URL on a shared

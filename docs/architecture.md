@@ -22,9 +22,12 @@
 
 The same pipeline serves three entry points besides the paste box:
 
-- **Browser extension** (`extension/`). A content script finds links in chat
-  and mail web apps with a `MutationObserver`, unwraps social-media redirect
-  wrappers and skips well-known sites. The service worker sends up to 20 links
+- **Browser extension** (`extension/`). A content script finds links in
+  WhatsApp Web, Instagram and Gmail with a `MutationObserver`, unwraps
+  social-media redirect wrappers and skips well-known sites. It flags
+  *disguised* links by comparing the address shown in a link's text with the
+  domain the sandbox finally reached (returned as `final_domain`), in the
+  browser, so the text is never sent. Each site has its own switch in the popup. The service worker sends up to 20 links
   per call to `POST /api/links` and polls checks still running. The API answers
   from the 24-hour cache, or from an `inflight#<hash>` pointer when the same
   link is already being checked. Many users seeing one forwarded scam create
@@ -35,9 +38,25 @@ The same pipeline serves three entry points besides the paste box:
   `OCR_PROVIDER`). The image is processed in memory and never stored; the text
   found then goes through the normal submission path.
 - **Shareable reports** (`/c/<id>`) and the **trends bulletin**
-  (`GET /api/insights`), which aggregates the last week from the `recent`
-  index with a 30-second in-process cache. At higher volume this would become a
-  scheduled job writing one summary item.
+  (`GET /api/insights`). A Lambda function on an EventBridge schedule
+  aggregates the last week from the `recent` index every 5 minutes and writes
+  one `summary#insights` item, so a page view is one key lookup. If no summary
+  is fresher than 15 minutes (local development), the API computes it itself.
+
+## Scheduled jobs (serverless)
+
+One Lambda function (`services/scheduler/`), invoked by two EventBridge
+Scheduler schedules that pass the job name:
+
+| Schedule | Job | Why it's a function |
+|---|---|---|
+| every 5 min | trends summary → DynamoDB item | Runs ~1 s, ~8,600 times a month; nothing to keep running between runs. |
+| every hour | download the OpenPhish feed once → `s3://…/feeds/openphish.txt` | One download instead of one per verdict task; the workers read the S3 copy. An empty download keeps the previous copy. |
+
+Its role can only query the `recent` index, write the one summary item
+(an IAM `dynamodb:LeadingKeys` condition), and write under `feeds/`. It runs
+outside the VPC because it only calls AWS APIs and the public feed. An alarm
+fires if it keeps failing for 15 minutes.
 
 ## Design decisions
 
@@ -50,6 +69,9 @@ The same pipeline serves three entry points besides the paste box:
 | Public subnets, no NAT gateway | Private subnets with NAT | A NAT gateway costs about $33/month before data charges. Security groups admit no inbound traffic to the workers. |
 | Rules set the floor, the model writes the words | Model decides | The system stays correct if the model is unavailable, wrong, or manipulated by text on the scam page. |
 | Scale on backlog per task | Scale on CPU | A browser waiting on a slow site uses little CPU but still can't take another link. |
+| Lambda for periodic jobs | A cron container on ECS | A container would run all month for a few seconds of work. The function costs nothing between runs. |
+| Rate limit counters in DynamoDB | In-memory per task; AWS WAF | Shared by all API tasks and survives deploys; one atomic `ADD` per request (~$1.25 per million). WAF would add ~$6/month before traffic, worth it at public scale. |
+| Sandbox minimum of 1 task (0 optional) | Always scale to zero | Zero saves ~$36/month but the first link after 15 idle minutes waits about a minute for a cold start. See the cost section. |
 
 ## Reliability
 
@@ -60,6 +82,12 @@ The same pipeline serves three entry points besides the paste box:
   moves to a DLQ and an alarm fires.
 - **Visibility timeouts** (90 s for browsing, 120 s for verdicts) exceed the
   slowest normal job.
+- **Transient errors don't kill workers.** A failed queue receive (network
+  blip, throttling) is logged and retried after a pause instead of crashing
+  the worker.
+- **Pages that redirect mid-read.** If a page navigates while the sandbox
+  reads its forms, the sandbox waits for the new page and reads again, so a
+  late JavaScript redirect can't hide a card form.
 - **Graceful shutdown.** On SIGTERM a worker finishes its current link; the
   sandbox gets 60 seconds.
 - **Safe deployments.** The ECS deployment circuit breaker rolls back a release
@@ -101,7 +129,7 @@ and checks and screenshots expire after 7 days.
 | Logs | One JSON object per line with service, event, check id and trace id; queryable in CloudWatch Logs Insights. |
 | Metrics | Time to verdict, queue wait, browser time, verdicts by level, sandbox outcomes, blocked requests, model calls by outcome, estimated cost, cache hits, rate-limited requests; plus SQS, ECS and ALB metrics. |
 | Traces | X-Ray segments for API, sandbox and verdict, joined through a trace header carried in SQS message attributes. |
-| Alarms | Dead-letter queue not empty, oldest waiting link over 2 minutes, API 5xx errors, model errors, median time to verdict over 60 s. |
+| Alarms | Dead-letter queue not empty, oldest waiting link over 2 minutes, API 5xx errors, model errors, median time to verdict over 60 s, scheduled function failing. |
 
 ## Cost model
 
@@ -124,16 +152,39 @@ and every repeat check is free.
 | Always-on component | ~USD / month |
 |---|---|
 | Application Load Balancer | 17 |
-| API (2 × 0.25 vCPU) | 18 |
-| Sandbox baseline (1 × 1 vCPU, on-demand) | 36 |
+| API (2 × 0.5 vCPU / 1 GB, for image decoding) | 36 |
+| Sandbox baseline (1 × 1 vCPU / 2 GB, on-demand) | 36 |
 | Verdict worker | 9 |
 | Public IPv4 addresses | 22 |
 | Logs, metrics, dashboard, alarms, secret | ~5 |
-| **Total** | **~$107** |
+| Scheduled function (~9,400 runs × 1 s × 256 MB) | < 0.10 |
+| **Total** | **~$125 (about $4 a day)** |
 
-Options at larger scale: scale the sandbox to zero when idle (accepting a
-cold start), IPv6-only tasks to remove IPv4 charges, and a smaller model for
-clear-cut cases.
+### Scale to zero
+
+Setting `sandbox_min_tasks = 0` removes the always-on browser:
+
+| | Always warm (default) | Scale to zero |
+|---|---|---|
+| Idle cost | ~$125/month | ~$89/month (−29%) |
+| First link after 15 idle minutes | starts within ~1 s | waits for a cold start: about a minute while Fargate pulls the browser image and starts it |
+| Links while busy | unchanged | unchanged |
+
+Target tracking multiplies the current task count, so on its own it can never
+leave zero. The API therefore starts the first task itself
+(`ecs:UpdateService` to 1) when it queues a link and sees none running, and a
+CloudWatch alarm ("links waiting, no task running") does the same as a backup.
+Target tracking scales back in to zero after about 15 minutes with nothing
+waiting.
+
+The trade-off depends on traffic shape. For a demo or a quiet service, most
+hours are idle and zero wins. A public service that gets a link every few
+minutes never reaches zero and keeps the faster default. A middle ground is a
+scheduled action: one warm browser during the day, zero overnight.
+
+Other options at larger scale: IPv6-only tasks to remove IPv4 charges (the
+largest line after compute), and a smaller model for clear-cut cases, since
+the model call dominates the per-check cost.
 
 ## Testing
 
@@ -143,3 +194,9 @@ clear-cut cases.
 - After deployment, a smoke test repeats that check against the live system.
 - `scripts/loadtest.py` drives sustained traffic with unique URLs (bypassing the
   cache) and records time-to-verdict percentiles.
+- `scripts/evaluate.py` measures accuracy against labelled links: recent
+  OpenPhish links and a built-in list of legitimate sites that includes real
+  sign-in pages. It reports precision, recall, the false-positive rate and the
+  misses, leaves out links whose pages no longer load, and separately reports
+  recall without the phishing feed (links the feed already knew are partly
+  caught by the feed itself).

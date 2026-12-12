@@ -15,8 +15,11 @@ variable "alert_email" {
 }
 
 variable "monthly_budget_usd" {
-  type    = number
-  default = 10
+  # A full month always-on is about $125 (~$4/day). $60 covers the demo
+  # window; the forecast alert fires early as a reminder to tear it down after.
+  description = "Monthly budget for alert emails (50%, 80%, forecast over 100%)"
+  type        = number
+  default     = 60
 }
 
 variable "certificate_arn" {
@@ -51,6 +54,21 @@ variable "ai_price_in_per_mtok" {
 variable "ai_price_out_per_mtok" {
   type    = number
   default = 20
+}
+
+variable "sandbox_min_tasks" {
+  # 1: a browser is always warm; a check starts in about a second (~$36/month).
+  # 0: no browser runs while idle. The API starts one as soon as a link
+  #    arrives, so the first check after a quiet spell waits for a cold start
+  #    (about a minute while Fargate pulls the image), then everything is
+  #    normal until 15 idle minutes pass again.
+  description = "Sandbox tasks kept running when idle (0 or 1)"
+  type        = number
+  default     = 1
+  validation {
+    condition     = contains([0, 1], var.sandbox_min_tasks)
+    error_message = "sandbox_min_tasks must be 0 (scale to zero) or 1 (always warm)."
+  }
 }
 
 variable "sandbox_max_tasks" {

@@ -80,6 +80,17 @@ def test_rate_limit_and_loadtest_bypass(env):
     assert r.status_code == 202
 
 
+def test_rate_limit_is_shared_between_api_tasks(env):
+    """The count lives in DynamoDB, so a second task (or a restart) sees it."""
+    client, main, _ = env
+    for i in range(3):
+        assert client.post("/api/checks", json={"text": f"a{i}.com"}).status_code == 202
+    main._hits.clear()  # what a different task, or a fresh deploy, would have in memory
+    assert client.post("/api/checks", json={"text": "a9.com"}).status_code == 429
+    counters = [i for i in main.table.scan()["Items"] if i["id"].startswith("rate#")]
+    assert counters and all("ttl" in i for i in counters)  # they clean themselves up
+
+
 def test_validation_and_404(env):
     client, _, _ = env
     assert client.post("/api/checks", json={"text": "   "}).status_code == 400
@@ -197,3 +208,39 @@ def test_insights_aggregates_recent_checks(env):
     assert ["wikipedia.org", 1] not in data["domains"]  # only risky domains are listed
     assert data["tlds"][0] == [".top", 2]
     assert data["median_seconds"] == 12
+
+
+def test_insights_uses_the_scheduled_summary_when_fresh(env):
+    client, main, _ = env
+    from scamshield_common import insights
+    insights.save(main.table, {"total": 42, "levels": {}, "computed_at": int(time.time())})
+    assert client.get("/api/insights").json()["total"] == 42
+
+
+def test_scale_to_zero_starts_a_browser_when_a_link_arrives(env, monkeypatch):
+    client, main, _ = env
+
+    class FakeECS:
+        desired, updates = 0, []
+
+        def describe_services(self, cluster, services):
+            return {"services": [{"desiredCount": self.desired, "runningCount": 0}]}
+
+        def update_service(self, cluster, service, desiredCount):
+            self.updates.append((service, desiredCount))
+            self.desired = desiredCount
+
+    fake = FakeECS()
+    monkeypatch.setattr(main, "ecs", fake)
+    monkeypatch.setattr(main, "SANDBOX_WAKE", True)
+    monkeypatch.setattr(main, "ECS_CLUSTER", "scamshield")
+    client.post("/api/checks", json={"text": "cold-start.com"})
+    assert fake.updates == [("sandbox", 1)]
+    client.post("/api/checks", json={"text": "second.com"})
+    assert fake.updates == [("sandbox", 1)]  # already starting: no second call
+
+    monkeypatch.setattr(main, "SANDBOX_WAKE", False)  # always-warm mode never touches ECS
+    main._last_wake_check["at"] = 0
+    fake.desired = 0
+    client.post("/api/checks", json={"text": "third.com"})
+    assert fake.updates == [("sandbox", 1)]

@@ -50,8 +50,9 @@ locals {
     api = [
       local.xray_statement,
       {
-        Effect   = "Allow"
-        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:DescribeTable"]
+        Effect = "Allow"
+        # UpdateItem: the shared per-connection rate-limit counters
+        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:DescribeTable"]
         Resource = [aws_dynamodb_table.checks.arn, "${aws_dynamodb_table.checks.arn}/index/recent"]
       },
       {
@@ -70,9 +71,10 @@ locals {
         Resource = "${aws_s3_bucket.screenshots.arn}/screenshots/*"
       },
       {
-        # The wall page shows how many sandbox browsers are running.
+        # The wall page shows how many sandbox browsers are running, and with
+        # scale to zero the API starts the first one when a link arrives.
         Effect   = "Allow"
-        Action   = "ecs:DescribeServices"
+        Action   = var.sandbox_min_tasks == 0 ? ["ecs:DescribeServices", "ecs:UpdateService"] : ["ecs:DescribeServices"]
         Resource = "arn:aws:ecs:${var.region}:${local.account_id}:service/${local.name}/sandbox"
       },
       {
@@ -111,6 +113,12 @@ locals {
         Effect   = "Allow"
         Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
         Resource = aws_dynamodb_table.checks.arn
+      },
+      {
+        # The phishing feed copy written by the scheduled function.
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = "${aws_s3_bucket.screenshots.arn}/feeds/*"
       },
       {
         # Claude on Bedrock. Narrow Resource to the model's ARN once it is

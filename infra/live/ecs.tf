@@ -42,7 +42,8 @@ locals {
       DLQ_URLS      = join(",", [for q in aws_sqs_queue.dlq : q.url])
       DEMO_BASE_URL = "http://${aws_s3_bucket_website_configuration.demo.website_endpoint}"
       ECS_CLUSTER   = local.name
-      OCR_PROVIDER  = "textract" # text in uploaded screenshots
+      OCR_PROVIDER  = "textract"                             # text in uploaded screenshots
+      SANDBOX_WAKE  = var.sandbox_min_tasks == 0 ? "1" : "0" # start a browser when a link arrives
     }
     sandbox = {
       # Read only by the isolation self-test, which expects access to be DENIED.
@@ -53,6 +54,7 @@ locals {
       AI_MODEL              = var.ai_model
       AI_PRICE_IN_PER_MTOK  = tostring(var.ai_price_in_per_mtok)
       AI_PRICE_OUT_PER_MTOK = tostring(var.ai_price_out_per_mtok)
+      FEED_BUCKET           = aws_s3_bucket.screenshots.bucket # phishing feed saved by the scheduled function
     }
   }
 
@@ -157,7 +159,7 @@ resource "aws_ecs_service" "sandbox" {
   name            = "sandbox"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.svc["sandbox"].arn
-  desired_count   = 1
+  desired_count   = var.sandbox_min_tasks
 
   # The first task is regular Fargate so there's always one browser even if
   # Spot capacity is reclaimed; every task above that runs on Spot.
