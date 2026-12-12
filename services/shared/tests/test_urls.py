@@ -44,3 +44,19 @@ def test_redact_personal_details():
 def test_host_of():
     assert host_of("http://A.b.com:8080/x") == "a.b.com"
     assert host_of(None) == ""
+
+
+def test_receive_survives_a_failed_call():
+    from botocore.exceptions import EndpointConnectionError
+    from scamshield_common import aws
+
+    class Broken:
+        def receive_message(self, **kw):
+            raise EndpointConnectionError(endpoint_url="http://sqs")
+
+    class Fine:
+        def receive_message(self, **kw):
+            return {"Messages": [{"Body": "{}"}]}
+
+    assert aws.receive(Broken(), pause_s=0, QueueUrl="q") == []
+    assert aws.receive(Fine(), QueueUrl="q") == [{"Body": "{}"}]

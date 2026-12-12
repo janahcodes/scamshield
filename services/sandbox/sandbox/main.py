@@ -107,14 +107,15 @@ def main() -> None:
                 browser = pw.chromium.launch(args=["--disable-dev-shm-usage"])
                 used = 0
 
-            resp = sqs.receive_message(
+            messages = aws.receive(
+                sqs,
                 QueueUrl=DETONATE_QUEUE_URL,
                 MaxNumberOfMessages=1,      # one browser, one link at a time
                 WaitTimeSeconds=20,         # long polling: no busy loop, fewer API calls
                 MessageAttributeNames=["All"],
                 AttributeNames=["ApproximateReceiveCount", "SentTimestamp"],
             )
-            for message in resp.get("Messages", []):
+            for message in messages:
                 try:
                     handle(browser, device, message)
                 except Exception as e:  # leave the message: SQS retries, then dead-letters it

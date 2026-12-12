@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from decimal import Decimal
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 
 # Fail fast instead of hanging when a dependency is down; the SDK's standard
 # retry mode backs off on throttling.
@@ -59,3 +61,20 @@ def message_attrs(trace_header: str | None) -> dict:
 
 def trace_from(message: dict) -> str | None:
     return message.get("MessageAttributes", {}).get("trace", {}).get("StringValue")
+
+
+def receive(sqs, pause_s: float = 5, **kwargs) -> list[dict]:
+    """Long-poll a queue for messages; [] if the call fails.
+
+    A network blip, throttling or a brief SQS outage is logged and the
+    worker's loop simply asks again after a short pause, instead of the
+    exception killing the worker (found when a laptop slept during local
+    testing and both workers exited)."""
+    try:
+        return sqs.receive_message(**kwargs).get("Messages", [])
+    except (BotoCoreError, ClientError) as e:
+        from . import obs
+        obs.log("receive_failed", level="warning", error=str(e)[:200])
+        obs.metric("ReceiveErrors", 1)
+        time.sleep(pause_s)
+        return []

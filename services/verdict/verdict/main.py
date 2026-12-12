@@ -139,9 +139,9 @@ def main() -> None:
     obs.log("starting", queue=VERDICT_QUEUE_URL, ai=ai.PROVIDER, model=ai.MODEL)
     while not _stopping:
         HEARTBEAT.touch()
-        resp = sqs.receive_message(QueueUrl=VERDICT_QUEUE_URL, MaxNumberOfMessages=5, WaitTimeSeconds=20,
-                                   MessageAttributeNames=["All"])
-        for message in resp.get("Messages", []):
+        messages = aws.receive(sqs, QueueUrl=VERDICT_QUEUE_URL, MaxNumberOfMessages=5, WaitTimeSeconds=20,
+                               MessageAttributeNames=["All"])
+        for message in messages:
             try:
                 with obs.segment("verdict", aws.trace_from(message)):
                     outcome = process(json.loads(message["Body"]))

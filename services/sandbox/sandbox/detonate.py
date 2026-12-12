@@ -139,12 +139,19 @@ def detonate(browser: Browser, url: str, device: dict) -> Result:
 
         if res.load_error is None or res.redirect_chain:
             page.wait_for_timeout(SETTLE_MS)  # let JavaScript redirects happen
-            try:
-                info = page.evaluate(_INSPECT_JS)
-                for k, v in info.items():
-                    setattr(res, k, v)
-            except PlaywrightError:
-                pass  # the page navigated away while we were reading it
+            # If a redirect fires while we read the page (likelier on a busy
+            # machine), the read fails; wait for the new page and read that.
+            # Before this, such a check was scored with no form facts and a
+            # card-stealing page could come back "looks safe".
+            for _ in range(3):
+                try:
+                    page.wait_for_load_state("load", timeout=5000)
+                    info = page.evaluate(_INSPECT_JS)
+                    for k, v in info.items():
+                        setattr(res, k, v)
+                    break
+                except PlaywrightError:
+                    page.wait_for_timeout(1000)
             try:
                 res.screenshot = page.screenshot(type="jpeg", quality=60, timeout=5000)
             except PlaywrightError:
