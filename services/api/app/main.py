@@ -154,7 +154,7 @@ def wall():
 
 @app.get("/qr.svg")
 def qr():
-    svg = segno.make(PUBLIC_URL, error="m").svg_inline(scale=8, dark="#111", light="#fff")
+    svg = segno.make(PUBLIC_URL, error="m").svg_inline(scale=8, dark="#111", light="#fff", omitsize=True)  # viewBox: scales to its box
     return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "max-age=3600"})
 
 
