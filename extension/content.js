@@ -83,7 +83,7 @@
       <span class="ss-stamp"></span><h2></h2><p class="ss-exp"></p><p class="ss-adv"></p>
       <div class="ss-actions"><button class="ss-back">Don't open it</button><a class="ss-report" target="_blank" rel="noopener">See why</a></div>
       <button class="ss-anyway">I understand the risk, open it anyway</button></div>`;
-    wrap.querySelector(".ss-stamp").textContent = LABEL[v.level] || "";
+    wrap.querySelector(".ss-stamp").textContent = `ScamShield · ${LABEL[v.level] || ""}`;
     wrap.querySelector(".ss-stamp").classList.add(`ss-${v.level}`);
     wrap.querySelector("h2").textContent = v.headline || "ScamShield stopped this link";
     wrap.querySelector(".ss-exp").textContent = v.explanation || "";

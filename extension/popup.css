@@ -1,24 +1,25 @@
-body { width: 300px; margin: 0; padding: 16px; background: #f3ecdf; color: #1d1a15; font: 14px/1.45 system-ui, sans-serif; }
-header { display: flex; gap: 10px; align-items: center; padding-bottom: 12px; border-bottom: 2px solid #1d1a15; }
-header img { width: 36px; height: 36px; }
-header b { display: block; font: 600 19px/1.1 Georgia, serif; }
-header small { font: 700 10px/1.3 system-ui; letter-spacing: .16em; text-transform: uppercase; color: #6f6656; }
-.switch { display: flex; align-items: center; gap: 10px; margin: 14px 0; cursor: pointer; font-weight: 700; }
+body { width: 300px; margin: 0; padding: 16px; color: #f2eee8; font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif;
+  background: radial-gradient(80% 60% at 90% 100%, rgba(232, 120, 58, .4), transparent 70%), radial-gradient(100% 90% at 50% 30%, #26262c, #131316); }
+header { display: flex; gap: 10px; align-items: center; padding-bottom: 14px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+header img { width: 32px; height: 32px; }
+header b { display: block; font-weight: 400; font-size: 16px; }
+header small { font: 11px ui-monospace, "SF Mono", Menlo, monospace; color: rgba(242, 238, 232, .5); }
+.switch { display: flex; align-items: center; gap: 10px; margin: 14px 0; cursor: pointer; }
 .switch input { display: none; }
-.switch span { width: 40px; height: 22px; border-radius: 11px; background: #d8ccb6; position: relative; transition: background .2s; }
-.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fffaf0; transition: transform .2s; }
-.switch input:checked + span { background: #1d1a15; }
-.switch input:checked + span::after { transform: translateX(18px); }
-.switch em { font-style: normal; }
-.counts { display: grid; grid-template-columns: 1fr 1fr; border: 1.5px solid #1d1a15; background: #fffaf0; }
-.counts div { padding: 10px 12px; }
-.counts div + div { border-left: 1.5px solid #1d1a15; }
-.counts b { display: block; font: 600 28px/1 Georgia, serif; }
-.counts .flag b { color: #c4361b; }
-.counts span { font: 700 10px/1.3 system-ui; letter-spacing: .12em; text-transform: uppercase; color: #6f6656; }
-.where { color: #463f33; font-size: 12.5px; }
-details summary { cursor: pointer; font-weight: 700; }
-details label { display: block; margin: 10px 0 4px; font-size: 12px; }
-details input { width: 100%; box-sizing: border-box; padding: 8px; border: 1.5px solid #1d1a15; border-radius: 3px; background: #fffaf0; font: 13px monospace; }
-details button { margin-top: 8px; padding: 8px 14px; border: 0; border-radius: 3px; background: #1d1a15; color: #fffaf0; font-weight: 700; cursor: pointer; }
-#msg { font-size: 12px; color: #6f6656; }
+.switch span { width: 38px; height: 22px; border-radius: 11px; background: rgba(255, 255, 255, .15); position: relative; transition: background .2s; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #f2eee8; transition: transform .2s; }
+.switch input:checked + span { background: #ff8a4c; }
+.switch input:checked + span::after { transform: translateX(16px); }
+.switch em { font-style: normal; color: rgba(242, 238, 232, .8); }
+.counts { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid rgba(255, 255, 255, .13); border-radius: 16px; background: rgba(255, 255, 255, .06); }
+.counts div { padding: 12px 14px; }
+.counts div + div { border-left: 1px solid rgba(255, 255, 255, .13); }
+.counts b { display: block; font-weight: 200; font-size: 32px; line-height: 1; letter-spacing: -.03em; }
+.counts .flag b { color: #ffb27f; }
+.counts span { font: 11px ui-monospace, "SF Mono", Menlo, monospace; color: rgba(242, 238, 232, .5); }
+.where { color: rgba(242, 238, 232, .6); font-size: 12.5px; }
+details summary { cursor: pointer; color: rgba(242, 238, 232, .8); }
+details label { display: block; margin: 10px 0 4px; font-size: 12px; color: rgba(242, 238, 232, .6); }
+details input { width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid rgba(255, 255, 255, .15); border-radius: 999px; background: rgba(0, 0, 0, .25); color: #f2eee8; font: 12px ui-monospace, Menlo, monospace; }
+details button { margin-top: 8px; padding: 8px 16px; border: 0; border-radius: 999px; background: #ff8a4c; color: #1a120d; font-weight: 500; cursor: pointer; }
+#msg { font-size: 12px; color: rgba(242, 238, 232, .6); }

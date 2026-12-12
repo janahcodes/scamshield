@@ -1,5 +1,5 @@
-// Live inspection desk: polls recent verdicts and the pipeline every 2 s.
-UI.mountLogo();
+// Live wall: polls recent verdicts and the pipeline every 2 s.
+UI.chrome();
 const { el } = UI;
 
 fetch("/qr.svg").then((r) => r.text()).then((svg) => { document.getElementById("qr").innerHTML = svg; });
@@ -23,19 +23,29 @@ function countTo(id, value) {
   requestAnimationFrame(step);
 }
 
-// Sends a few envelopes down the belt; more traffic = more envelopes.
-function sendEnvelopes(n) {
-  const box = document.getElementById("envelopes");
-  for (let i = 0; i < Math.min(n, 6); i++) {
-    setTimeout(() => {
-      const env = el("i");
-      box.append(env);
-      env.addEventListener("animationend", () => env.remove());
-    }, i * 320);
+// Glowing points travel along the line under the pipeline while work is in flight.
+const path = document.getElementById("flow-path");
+function sendPackets(n) {
+  const svg = document.getElementById("flow");
+  const len = path.getTotalLength();
+  for (let i = 0; i < Math.min(n, 5); i++) {
+    const dot = document.createElementNS(svg.namespaceURI, "circle");
+    dot.setAttribute("r", "3.5");
+    svg.append(dot);
+    const t0 = performance.now() + i * 350, dur = 2400;
+    const move = (t) => {
+      const p = (t - t0) / dur;
+      if (p < 0) return requestAnimationFrame(move);
+      if (p >= 1) return dot.remove();
+      const pt = path.getPointAtLength(p * len);
+      dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
+      requestAnimationFrame(move);
+    };
+    requestAnimationFrame(move);
   }
 }
 
-function line(stats) {
+function pipeline(stats) {
   const d = stats.detonate, v = stats.verdict;
   const judging = v.waiting + v.in_progress;
   countTo("waiting", d.waiting);
@@ -45,10 +55,9 @@ function line(stats) {
   document.getElementById("t-browsers").classList.toggle("busy", d.in_progress > 0);
   document.getElementById("t-verdict").classList.toggle("busy", judging > 0);
   const active = d.waiting + d.in_progress + judging;
-  document.getElementById("belt").classList.toggle("still", active === 0);
-  if (active > 0) sendEnvelopes(Math.max(1, Math.ceil(active / 3)));
+  if (active > 0) sendPackets(Math.max(1, Math.ceil(active / 3)));
 
-  // One window per sandbox task (from ECS in the cloud): solid = running, striped = starting.
+  // One window per sandbox task (from ECS in the cloud): solid = running, dashed = starting.
   const box = document.getElementById("browsers");
   const b = stats.browsers;
   const running = b ? b.running : 1, desired = b ? Math.max(b.desired, b.running) : 1;
@@ -60,21 +69,23 @@ function line(stats) {
   }
 }
 
-function card(c, isNew) {
-  const shell = UI.caseShell(c.id, c.url, c.created_at);
-  if (isNew) shell.c.classList.add("new");
-  UI.renderVerdict(shell, c, { compact: true });
-  if (!isNew) shell.c.classList.remove("impact");
-  return shell.c;
+function mini(c, isNew) {
+  const v = c.verdict || {};
+  const level = UI.levelOf(v);
+  const card = el("article", `mini glass${isNew ? " new" : ""}`);
+  const row = el("div", "top-row");
+  row.append(el("span", "url", c.url ? UI.short(c.url) : "message without a link"), UI.levelPill(level));
+  card.append(row, el("h3", null, v.headline || ""), el("p", null, c.seconds_to_verdict ? `checked in ${c.seconds_to_verdict.toFixed(1)} s` : ""));
+  return card;
 }
 
 async function refresh() {
   try {
     const [recent, stats] = await Promise.all([
-      fetch("/api/recent?limit=24").then((r) => r.json()),
+      fetch("/api/recent?limit=12").then((r) => r.json()),
       fetch("/api/stats").then((r) => r.json()),
     ]);
-    if (stats.detonate) line(stats);
+    if (stats.detonate) pipeline(stats);
     const checks = recent.checks || [];
     const feed = document.getElementById("feed");
     const key = checks.map((c) => c.id).join();
@@ -83,7 +94,7 @@ async function refresh() {
       feed.replaceChildren(...checks.map((c) => {
         const isNew = !first && !seen.has(c.id);
         seen.add(c.id);
-        return card(c, isNew);
+        return mini(c, isNew);
       }));
     }
     first = false;

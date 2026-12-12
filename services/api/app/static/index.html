@@ -3,79 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f3ecdf">
-  <title>ScamShield: hand us the message, we'll inspect the link</title>
+  <meta name="theme-color" content="#131316">
+  <title>ScamShield: check a message for scams</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <div class="wrap">
-    <header class="mast">
-      <a class="logo" href="/"><span data-logo></span><span><b>ScamShield</b><small>The scam inspection desk</small></span></a>
-      <nav class="nav">
-        <a class="on" href="/">Inspect</a>
-        <a href="/insights">Scam trends</a>
-        <a href="/wall"><span class="live"></span>Live desk</a>
+    <header class="top">
+      <a class="logo" href="/"><span data-logo></span>ScamShield</a>
+      <nav class="nav glass">
+        <a class="on" href="/">Check</a>
+        <a href="/insights">Trends</a>
+        <a href="/wall"><span class="dot"></span>Live</a>
       </nav>
     </header>
 
-    <section class="hero">
-      <div>
-        <span class="kicker">For anyone who's ever wondered "is this real?"</span>
-        <h1>Got a strange text? <em>Don't&nbsp;tap&nbsp;it.</em> Hand it to us.</h1>
-        <p class="lead">Paste the message. We open the link in a sealed browser in the cloud, so you never have to, gather the evidence a scammer can't fake, and stamp it with a plain answer.</p>
-        <div class="trust"><span>Works with screenshots and QR codes</span><span>Phone numbers and emails removed</span><span>Deleted after 7 days</span></div>
-      </div>
-      <div class="phone-demo" aria-hidden="true">
-        <div class="screen">
-          <span class="notch"></span>
-          <div class="from"><b>+1 (855) 201-4471</b>Text Message · Today 9:41</div>
-          <div class="bubble">ParcelPoint: Your package is on hold due to an unpaid $1.99 redelivery fee.</div>
-          <div class="bubble two">Pay within 24h to avoid return: <u>parcelpoint-help.top/pay</u></div>
-          <span class="lens"></span>
-          <span class="stamp dangerous">Dangerous</span>
-          <div class="verdict-line"><b>Website created 3 days ago.</b> It pretends to be ParcelPoint and asks for your card.</div>
-        </div>
-      </div>
+    <section class="intro">
+      <span class="kicker">every link opened in a sealed cloud browser, never on your device</span>
+      <h1>Is this message<br><span>a scam?</span></h1>
+      <p>Paste the text, a link, or attach a screenshot or QR photo.</p>
     </section>
 
-    <form id="form" class="intake">
-      <div class="intake-head">
-        <h2>Hand in a message</h2>
-        <span class="kicker">Form SS-1 · Inspection request</span>
-      </div>
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" class="tab on" data-mode="text" aria-selected="true">Paste the message</button>
-        <button type="button" role="tab" class="tab" data-mode="image" aria-selected="false">Upload a screenshot or QR photo</button>
-      </div>
-      <div class="pane" data-pane="text">
-        <label for="text" class="sr">Paste the text, email or link you received</label>
-        <textarea id="text" maxlength="4000"
-          placeholder="USPS: Your package is on hold due to an incomplete address. Update now: usps-redelivery-help.top/track"></textarea>
-      </div>
-      <div class="pane" data-pane="image" hidden>
-        <label class="drop" id="drop">
-          <input type="file" id="file" accept="image/*">
-          <span class="drop-icon" aria-hidden="true">⌖</span>
-          <b id="drop-title">Drop a screenshot here, or tap to choose one</b>
-          <span id="drop-sub">A screenshot of the text message, or a photo of a QR code on a sticker, letter or parking meter. We read it, then throw the picture away.</span>
-        </label>
-      </div>
-      <div class="intake-row">
-        <div class="samples" id="samples"></div>
-        <button type="submit" class="btn" id="go">Inspect it <span aria-hidden="true">→</span></button>
-      </div>
-      <p class="fine">Please don't paste passwords or card numbers. Phone numbers and email addresses are removed before anything is stored.</p>
+    <form id="form" class="scanner glass">
+      <span class="sweep" aria-hidden="true"></span>
+      <label for="text" class="sr-only" style="position:absolute;left:-9999px">Message or link to check</label>
+      <textarea id="text" rows="1" maxlength="4000" placeholder="paste a message or link…"></textarea>
+      <span class="file-chip" id="chip"><span id="chip-name"></span><button type="button" id="chip-x" aria-label="Remove image">×</button></span>
+      <label class="icon-btn" title="Attach a screenshot or QR photo">
+        <input type="file" id="file" accept="image/*">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg>
+      </label>
+      <button type="submit" class="go" id="go">Scan</button>
     </form>
+    <div class="chips" id="samples"></div>
 
     <section id="results" aria-live="polite"></section>
 
-    <section class="how" aria-label="How it works">
-      <div><span class="num">01</span><b>We open it, not you</b><p>A throwaway browser in the cloud visits the link posing as a phone. Whatever the page tries, it can't reach you or anything else.</p></div>
-      <div><span class="num">02</span><b>We gather what can't be faked</b><p>Where the link really goes, how old the website is, whether it asks for your card or password, and public lists of known scams.</p></div>
-      <div><span class="num">03</span><b>You get a stamped answer</b><p>Dangerous, suspicious or safe, with the evidence, a picture of the page, and exactly what to do next.</p></div>
-    </section>
-
-    <footer><span>ScamShield · cloud computing capstone</span><span>Every link is opened in an isolated, disposable cloud browser.</span></footer>
+    <footer class="foot"><span>ScamShield · cloud computing capstone</span><span>Phone numbers and emails are removed. Reports are deleted after 7 days.</span></footer>
   </div>
   <script src="/static/ui.js"></script>
   <script src="/static/app.js"></script>
