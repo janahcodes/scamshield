@@ -160,7 +160,31 @@ flowchart LR
 More detail, including design trade-offs, failure handling and the cost model:
 [docs/architecture.md](docs/architecture.md).
 
-## Results so far
+## Results
+
+### On the Azure deployment
+
+Raw output in [`evidence/`](evidence/).
+
+- **Autoscaling**: 200 links at 5 per second. The sandbox went from 1 to
+  **10 browsers in about 30 s**, the backlog (peak 183 waiting) cleared in about
+  80 s, all 200 finished in 104 s and all were correctly **Dangerous**. Five
+  minutes after the queue emptied it **scaled back to zero**.
+- **Where the time goes**: opening a page took 2.7 s on average and the verdict
+  0.04 s; at the median of 56 s to verdict, almost all of it was waiting in the
+  queue for one of the 10 browsers. From zero replicas, the first browser takes
+  about a minute to start (cold start).
+- **Reliability**: 230 checks over two load tests, 0 submit errors, 0 lost,
+  0 dead-lettered.
+- **Cost**: measured by the system itself at **$0.000088 per check**, about
+  **$0.09 per 1,000 checks** without AI wording. The always-on part (API, verdict
+  worker, registry, logs) is about $65 a month.
+- **Isolation**: the self-test run inside the deployed sandbox passed every
+  check. It could not read the database, list storage or read other
+  screenshots, could not reach private or metadata addresses, and could still
+  open normal web pages.
+
+### In the local environment
 
 From the local end-to-end environment (all services in Docker, AWS emulated):
 
