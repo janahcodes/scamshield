@@ -2,3 +2,9 @@
 playwright==1.66.0
 boto3==1.44.23
 aws-xray-sdk==2.16.0
+# Azure backend (CLOUD=azure)
+azure-data-tables==12.7.0
+azure-storage-queue==12.18.2
+azure-storage-blob==12.31.1
+azure-identity==1.27.1
+azure-monitor-opentelemetry==1.8.12

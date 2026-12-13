@@ -186,6 +186,52 @@ Other options at larger scale: IPv6-only tasks to remove IPv4 charges (the
 largest line after compute), and a smaller model for clear-cut cases, since
 the model call dominates the per-check cost.
 
+## Running on Azure
+
+The deployed system runs on Azure (`infra/azure`). The services use a small
+interface (`scamshield_common/cloud.py`) with an AWS and an Azure backend, so
+the application code is the same on both clouds. Everything above about the
+pipeline, rules, guard and observability applies; the cloud pieces map like this:
+
+| Piece | Azure | Notes |
+|---|---|---|
+| Web tier | Container App `scamshield-api`, public HTTPS ingress, 1–5 replicas on concurrent requests | TLS is provided by Container Apps, so there is no load balancer to pay for |
+| Queues | Storage Queues `detonate`, `verdict` | No long polling: an idle worker asks once a second (~$0.03/month per worker) |
+| Dead letters | `detonate-poison`, `verdict-poison` | The receive helper moves a message after 3 failed deliveries (Azure's convention for Storage Queues) and records a `DeadLettered` metric, which an alert rule watches |
+| Database | Table Storage `checks` | Conditional writes use ETags: read, check `status != done`, write only if unchanged, retry otherwise. The rate-limit counter uses the same pattern |
+| Files | Blob Storage `screenshots` (deleted after 7 days by a lifecycle rule), `feeds` | |
+| Browsers | Container App `scamshield-sandbox`, no ingress, 0–10 replicas | KEDA's `azure-queue` scaler targets 3 waiting links per replica, the same "backlog per task" policy as on AWS, and scales from zero by itself |
+| Verdict worker | Container App, 1–5 replicas on the verdict queue | |
+| Scheduled jobs | Container Apps jobs (cron): trends summary every 5 min (also deletes checks older than 7 days, since Table Storage has no TTL), phishing feed hourly | |
+| Identity | One user-assigned managed identity per app; roles scoped to single queues, the table or one container | The sandbox gets a custom write-only blob role: it can upload a screenshot but not read or list any |
+| Telemetry | OpenTelemetry → Application Insights; stdout → Log Analytics | The W3C `traceparent` travels inside each queue message, so one check is one end-to-end transaction across api, sandbox and verdict |
+| Dashboard / alerts | Azure Monitor workbook; scheduled-query alert rules to an email action group; a resource-group budget | |
+
+**Isolation on Azure.** The AWS design adds a network ACL and a security
+group around the sandbox subnet. On Container Apps the equivalent boundary is
+the environment. `sandbox_own_environment = true` puts the sandbox alone in
+its own environment (and resource group), with no internal network shared
+with the API or the verdict worker. The deployed free-trial subscription
+allows only one Container Apps environment, so there the sandbox shares it;
+it has no ingress, the verdict worker has no ingress either (nothing to reach
+on the internal network), and the API is public anyway. The in-browser network guard still refuses private, loopback and
+metadata addresses, including the Container Apps identity endpoint on
+localhost. The self-test job (`scripts/azure/isolation-test.sh`) runs with
+the sandbox's identity and checks that reading the table, listing containers
+and reading screenshots are all denied.
+
+**AI.** Student credits don't cover Marketplace models, so the Azure
+deployment uses the rules' own wording (`ai_provider = "none"`). Setting
+`ai_provider = "anthropic"` with an API key turns the explanation step on;
+the rules still set the minimum level.
+
+**Cost (estimate, Container Apps consumption pricing).** Idle, the system is
+one API replica and one verdict worker; the browsers are at zero. The
+monthly free grant (180,000 vCPU-seconds, 360,000 GiB-seconds) covers part of
+that. Roughly $1–2 a day in total, mostly the API replica and the container
+registry (~$5/month); storage, queues and telemetry are cents at demo volume.
+The $100 student credit covers the course demo with room to spare.
+
 ## Testing
 
 - Unit and integration tests run against emulated AWS (moto).

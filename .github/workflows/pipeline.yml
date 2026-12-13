@@ -42,7 +42,7 @@ jobs:
       - name: terraform fmt and validate
         run: |
           terraform fmt -check -recursive infra
-          for d in infra/bootstrap infra/live; do (cd $d && terraform init -backend=false -input=false && terraform validate); done
+          for d in infra/bootstrap infra/live infra/azure; do (cd $d && terraform init -backend=false -input=false && terraform validate); done
 
   e2e:
     # The whole system in Docker (emulated AWS): a fake scam page must come back "dangerous".
@@ -58,6 +58,19 @@ jobs:
             -v "$RUNNER_TEMP:/out" --user root sandbox python3 /scripts/extension-e2e.py
       - if: failure()
         run: docker compose logs --no-color | tail -200
+
+  e2e-azure:
+    # The same system on the Azure code path (Table, Queue and Blob Storage emulated by Azurite).
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose -f docker-compose.azure.yml up -d --build --wait api sandbox verdict demo-sites
+      - run: scripts/smoke-test.sh http://localhost:8090 http://demo-sites
+      - name: scheduled job runs on Azure storage
+        run: docker compose -f docker-compose.azure.yml run --rm --no-deps verdict python scheduler/handler.py insights
+      - if: failure()
+        run: docker compose -f docker-compose.azure.yml logs --no-color | tail -200
 
   deploy:
     # Turned on by setting the repository variable DEPLOY_ENABLED=true once AWS is set up.

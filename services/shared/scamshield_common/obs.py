@@ -1,4 +1,15 @@
-"""Observability helpers: structured logs, CloudWatch metrics and X-Ray traces.
+"""Observability helpers: structured logs, metrics and distributed traces.
+
+TRACING picks the backend: "xray" (AWS), "azure" (Application Insights via
+OpenTelemetry) or off. The same calls work for all three.
+
+Azure  - logs: stdout goes to Log Analytics (ContainerAppConsoleLogs).
+         metrics: OpenTelemetry counters/histograms -> Application Insights
+         customMetrics. traces: OpenTelemetry spans; the W3C traceparent
+         travels inside each queue message, so one check is one end-to-end
+         transaction api -> sandbox -> verdict in Application Insights.
+
+AWS:
 
 Logs   - one JSON object per line on stdout. ECS's awslogs driver ships stdout
          to CloudWatch Logs, where Logs Insights can query any field.
@@ -21,7 +32,9 @@ from typing import Iterator
 
 SERVICE = os.environ.get("SERVICE_NAME", "scamshield")
 NAMESPACE = os.environ.get("METRICS_NAMESPACE", "ScamShield")
-TRACING = os.environ.get("TRACING", "off").lower() == "xray"
+_MODE = os.environ.get("TRACING", "off").lower()
+TRACING = _MODE == "xray"
+AZURE = _MODE == "azure" and bool(os.environ.get("APPLICATIONINSIGHTS_CONNECTION_STRING"))
 
 _local = threading.local()  # the trace id of the work this thread is doing
 
@@ -35,6 +48,48 @@ if TRACING:  # pragma: no cover - needs the X-Ray daemon
         daemon_address=os.environ.get("AWS_XRAY_DAEMON_ADDRESS", "127.0.0.1:2000"),
     )
     patch(["botocore"])  # every DynamoDB / S3 / SQS call becomes a subsegment
+
+if AZURE:  # pragma: no cover - needs Application Insights
+    from azure.monitor.opentelemetry import configure_azure_monitor
+    from opentelemetry import metrics as _otel_metrics
+    from opentelemetry import trace as _otel_trace
+    from opentelemetry.propagate import extract as _extract
+    from opentelemetry.propagate import inject as _inject
+
+    os.environ.setdefault("OTEL_SERVICE_NAME", SERVICE)
+    # Logs stay on stdout (Log Analytics); App Insights gets traces and metrics.
+    # Azure SDK spans are off: every idle queue poll (once a second per
+    # worker) would be its own trace. The named steps below (enqueue,
+    # upload_screenshot, ...) still show where time goes inside each check.
+    configure_azure_monitor(enable_live_metrics=True, logger_name="scamshield.otel",
+                            instrumentation_options={"azure_sdk": {"enabled": False}})
+    _tracer = _otel_trace.get_tracer("scamshield")
+    _meter = _otel_metrics.get_meter("scamshield")
+    _instruments: dict = {}
+    _lock = threading.Lock()
+
+
+def _azure_metric(name: str, value: float, unit: str, dims: dict) -> None:  # pragma: no cover
+    with _lock:
+        inst = _instruments.get(name)
+        if inst is None:
+            if unit == "Count":
+                inst = _meter.create_counter(name, unit="1")
+            else:  # seconds, dollars: distributions, so the dashboard can show p50/p95 and sums
+                inst = _meter.create_histogram(name, unit={"Seconds": "s"}.get(unit, ""))
+            _instruments[name] = inst
+    if hasattr(inst, "add"):
+        inst.add(value, dims)
+    else:
+        inst.record(value, dims)
+
+
+def instrument_fastapi(app) -> None:
+    """Trace every HTTP request (Azure). Called with the app object, because
+    the app module imports FastAPI before tracing is configured."""
+    if AZURE:  # pragma: no cover
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+        FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,readyz,static")
 
 
 # --------------------------------------------------------------------- logs
@@ -55,6 +110,9 @@ def metric(name: str, value: float, unit: str = "Count", **dimensions: str) -> N
     (for example Level="dangerous"). Units must be CloudWatch unit names.
     """
     dims = {"Service": SERVICE, **{k: str(v) for k, v in dimensions.items()}}
+    if AZURE:  # pragma: no cover
+        _azure_metric(name, value, unit, dims)
+        return
     doc = {
         "_aws": {
             "Timestamp": int(time.time() * 1000),
@@ -87,6 +145,20 @@ def segment(name: str, trace_header: str | None = None) -> Iterator[None]:
 
     trace_header continues a trace started by another service.
     """
+    if AZURE:  # pragma: no cover
+        ctx = _extract({"traceparent": trace_header}) if trace_header else None
+        with _tracer.start_as_current_span(name, context=ctx, kind=_otel_trace.SpanKind.CONSUMER
+                                           if trace_header else _otel_trace.SpanKind.SERVER) as span:
+            _local.trace_id = format(span.get_span_context().trace_id, "032x")
+            try:
+                yield
+            except Exception as e:
+                span.record_exception(e)
+                span.set_status(_otel_trace.Status(_otel_trace.StatusCode.ERROR))
+                raise
+            finally:
+                _local.trace_id = None
+        return
     if not TRACING:
         yield
         return
@@ -107,6 +179,10 @@ def segment(name: str, trace_header: str | None = None) -> Iterator[None]:
 @contextlib.contextmanager
 def subsegment(name: str) -> Iterator[None]:
     """A named step inside the current segment (shows as a bar in the trace)."""
+    if AZURE:  # pragma: no cover
+        with _tracer.start_as_current_span(name):
+            yield
+        return
     if not TRACING:
         yield
         return
@@ -116,6 +192,9 @@ def subsegment(name: str) -> Iterator[None]:
 
 def annotate(key: str, value) -> None:
     """Searchable key/value on the current segment, e.g. check_id."""
+    if AZURE:  # pragma: no cover
+        _otel_trace.get_current_span().set_attribute(key, value)
+        return
     if not TRACING:
         return
     seg = xray_recorder.current_segment()  # pragma: no cover
@@ -124,7 +203,11 @@ def annotate(key: str, value) -> None:
 
 
 def trace_header() -> str | None:
-    """Header to put on an outgoing SQS message so the next service joins this trace."""
+    """Header to put on an outgoing queue message so the next service joins this trace."""
+    if AZURE:  # pragma: no cover
+        carrier: dict = {}
+        _inject(carrier)
+        return carrier.get("traceparent")
     if not TRACING:
         return None
     entity = xray_recorder.current_subsegment() or xray_recorder.current_segment()  # pragma: no cover

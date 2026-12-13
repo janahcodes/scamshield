@@ -1,0 +1,62 @@
+# Local run of the whole system on the Azure code path (CLOUD=azure):
+#   docker compose -f docker-compose.azure.yml up -d --build
+#   http://localhost:8090 (check page), http://localhost:8081 (fictional test pages)
+# Azurite emulates Table, Queue and Blob Storage, so nothing touches a real
+# Azure subscription. The connection string below is Azurite's public,
+# well-known development key, not a secret.
+name: scamshield-azure
+
+x-azure: &azure
+  CLOUD: azure
+  AZURE_STORAGE_CONNECTION_STRING: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;QueueEndpoint=http://azurite:10001/devstoreaccount1;TableEndpoint=http://azurite:10002/devstoreaccount1;"
+  TABLE_NAME: checks
+  SCREENSHOT_BUCKET: screenshots
+
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: ["azurite", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0", "--skipApiVersionCheck", "--loose"]
+
+  init:
+    image: scamshield-verdict:dev
+    build: { context: services, dockerfile: verdict/Dockerfile }
+    environment: *azure
+    command: ["python", "/init.py"]
+    volumes: ["./local/init-azure.py:/init.py:ro"]
+    depends_on: [azurite]
+    restart: on-failure
+
+  api:
+    build: { context: services, dockerfile: api/Dockerfile }
+    image: scamshield-api:dev
+    environment:
+      <<: *azure
+      PUBLIC_URL: http://localhost:8090
+      LOADTEST_TOKEN: local-loadtest-token
+      DEMO_BASE_URL: http://demo-sites
+    ports: ["${API_PORT:-8090}:8000"]
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  sandbox:
+    build: { context: services, dockerfile: sandbox/Dockerfile }
+    image: scamshield-sandbox:dev
+    environment:
+      <<: *azure
+      SANDBOX_ALLOW_HOSTS: demo-sites   # local only: the test pages live on the Docker network
+    read_only: true
+    tmpfs: ["/tmp"]
+    shm_size: 256m
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  verdict:
+    image: scamshield-verdict:dev
+    environment:
+      <<: *azure
+      AI_PROVIDER: ${AI_PROVIDER:-none}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    depends_on: { init: { condition: service_completed_successfully } }
+
+  demo-sites:
+    image: nginx:1.27-alpine
+    volumes: ["./demo-sites:/usr/share/nginx/html:ro"]
+    ports: ["${DEMO_PORT:-8081}:80"]

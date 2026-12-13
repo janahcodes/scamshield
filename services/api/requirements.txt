@@ -7,3 +7,9 @@ python-multipart==0.0.34
 pillow==13.0.0
 zxing-cpp==3.2.2
 pytesseract==0.3.13
+# Azure backend (CLOUD=azure)
+azure-data-tables==12.7.0
+azure-storage-queue==12.18.2
+azure-storage-blob==12.31.1
+azure-identity==1.27.1
+azure-monitor-opentelemetry==1.8.12

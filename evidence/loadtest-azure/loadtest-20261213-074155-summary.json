@@ -1,0 +1,18 @@
+{
+  "submitted": 30,
+  "submit_errors": 0,
+  "completed": 30,
+  "unfinished": 0,
+  "rate_per_s": 2.0,
+  "levels": {
+    "dangerous": 30
+  },
+  "seconds_to_verdict": {
+    "p50": 66.88,
+    "p90": 69.21,
+    "p99": 69.62,
+    "max": 69.62,
+    "mean": 66.58
+  },
+  "wall_clock_s": 79.4
+}

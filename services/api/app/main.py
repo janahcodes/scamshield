@@ -8,10 +8,12 @@ GET  /api/stats           queue depths, so the wall can show the backlog live
 POST /api/images          a screenshot or photo: QR codes and text are read, then checked
 POST /api/links           a batch of links from the browser extension (links only, no text)
 GET  /api/insights        what the service has seen recently: brands faked, levels, domains
-GET  /healthz, /readyz    liveness (process up) and readiness (DynamoDB reachable)
+GET  /healthz, /readyz    liveness (process up) and readiness (database reachable)
 
-The API never opens a submitted link itself. It only writes a DynamoDB item
-and an SQS message; the isolated sandbox workers do the dangerous part.
+The API never opens a submitted link itself. It only writes a database record
+and a queue message; the isolated sandbox workers do the dangerous part.
+Storage, queues and files go through scamshield_common.cloud, so the same code
+runs on AWS (DynamoDB, SQS, S3) or Azure (Table, Queue and Blob Storage).
 """
 from __future__ import annotations
 
@@ -25,24 +27,18 @@ import uuid
 from pathlib import Path
 
 import segno
-from boto3.dynamodb.conditions import Key
-from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from scamshield_common import aws, obs
+from scamshield_common import cloud, obs
+from scamshield_common.cloud import CloudError
 from scamshield_common import insights as summary
 from scamshield_common.urls import extract_urls, redact, url_hash
 
 from . import images
 
-TABLE_NAME = os.environ["TABLE_NAME"]
-SCREENSHOT_BUCKET = os.environ["SCREENSHOT_BUCKET"]
-DETONATE_QUEUE_URL = os.environ["DETONATE_QUEUE_URL"]
-VERDICT_QUEUE_URL = os.environ["VERDICT_QUEUE_URL"]
-DLQ_URLS = [u for u in os.environ.get("DLQ_URLS", "").split(",") if u]
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8080")
 LOADTEST_TOKEN = os.environ.get("LOADTEST_TOKEN", "")
 RATE_LIMIT_PER_MIN = int(os.environ.get("RATE_LIMIT_PER_MIN", "20"))
@@ -57,16 +53,24 @@ DEMO_BASE_URL = os.environ.get("DEMO_BASE_URL", "").rstrip("/")  # fictional tes
 SUMMARY_MAX_AGE_S = 900  # older than three missed scheduled runs: compute it here instead
 ECS_CLUSTER = os.environ.get("ECS_CLUSTER", "")  # set in AWS: the wall shows how many browsers are running
 SANDBOX_WAKE = os.environ.get("SANDBOX_WAKE", "0") == "1"  # scale to zero: start a browser when a link arrives
+# Azure: the sandbox Container App's resource ID; the wall reads its replica count.
+SANDBOX_APP_ID = os.environ.get("SANDBOX_APP_ID", "")
 
 STATIC = Path(__file__).parent / "static"
 
-table = aws.table(TABLE_NAME)
-sqs = aws.client("sqs")
-s3 = aws.client("s3")
-ecs = aws.client("ecs") if ECS_CLUSTER else None
+store = cloud.store()
+queues = cloud.queues()
+blobs = cloud.blobs()
+table = getattr(store, "table", None)  # the raw DynamoDB table (AWS only; used by tests)
+if ECS_CLUSTER:
+    from scamshield_common import aws
+    ecs = aws.client("ecs")
+else:
+    ecs = None
 
 app = FastAPI(title="ScamShield", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+obs.instrument_fastapi(app)
 
 
 class SubmitIn(BaseModel):
@@ -78,11 +82,11 @@ class LinksIn(BaseModel):
 
 
 # ------------------------------------------------------------ rate limiting
-# One counter per connection per minute, kept in DynamoDB so every API task
-# shares it and a deploy doesn't reset it. ADD is atomic, so two tasks
+# One counter per connection per minute, kept in the database so every API
+# task shares it and a deploy doesn't reset it. The increment is atomic
+# (DynamoDB ADD, or an ETag-checked write in Table Storage), so two tasks
 # counting the same person at once can't both slip under the limit. The IP
-# is stored hashed, and the counters delete themselves (TTL) after two minutes.
-# If DynamoDB can't be reached we fall back to a per-task count in memory
+# is stored hashed. If the database can't be reached we fall back to a per-task count in memory
 # rather than turning every visitor away.
 _hits: dict[str, collections.deque] = collections.defaultdict(collections.deque)
 _hits_lock = threading.Lock()
@@ -99,15 +103,8 @@ def _rate_limited(ip: str, bucket: str = "web", limit: int | None = None) -> boo
     minute = int(now // 60)
     who = hashlib.sha256(f"{bucket}:{ip}".encode()).hexdigest()[:16]
     try:
-        resp = table.update_item(
-            Key={"id": f"rate#{who}#{minute}"},
-            UpdateExpression="ADD hits :one SET #ttl = if_not_exists(#ttl, :ttl)",
-            ExpressionAttributeNames={"#ttl": "ttl"},
-            ExpressionAttributeValues={":one": 1, ":ttl": minute * 60 + 120},
-            ReturnValues="UPDATED_NEW",
-        )
-        return int(resp["Attributes"]["hits"]) > limit
-    except (BotoCoreError, ClientError) as e:
+        return store.incr(f"rate#{who}#{minute}", "hits", ttl=minute * 60 + 120) > limit
+    except CloudError as e:
         obs.log("rate_limit_fallback", level="warning", error=str(e))
     with _hits_lock:
         q = _hits[f"{bucket}:{ip}"]
@@ -166,8 +163,8 @@ def healthz():
 @app.get("/readyz")
 def readyz():
     try:
-        table.meta.client.describe_table(TableName=TABLE_NAME)
-    except (BotoCoreError, ClientError) as e:
+        store.ping()
+    except CloudError as e:
         obs.log("not_ready", level="warning", error=str(e))
         raise HTTPException(503, "database unreachable")
     return {"ok": True}
@@ -241,9 +238,9 @@ def submit_links(body: LinksIn, request: Request):
                     continue
                 check = _new_check(uuid.uuid4().hex[:12], url, None, "extension")
                 _mark_inflight(h, check["id"])
-                _enqueue(DETONATE_QUEUE_URL, {"check_id": check["id"], "url": url})
+                _enqueue("detonate", {"check_id": check["id"], "url": url})
                 out.append({"url": url, "id": check["id"], "cached": False, "status": "queued"})
-        except (BotoCoreError, ClientError) as e:
+        except CloudError as e:
             obs.log("links_failed", level="error", error=str(e))
             raise HTTPException(503, "We couldn't queue these links. Please try again.")
     obs.metric("ChecksSubmitted", sum(1 for c in out if not c["cached"]), Source="extension")
@@ -259,7 +256,7 @@ def _submit_text(text: str, source: str) -> dict:
         try:
             if not urls:  # no link: judge the wording alone, no sandbox needed
                 check = _new_check(submission_id, None, stored_text, source)
-                _enqueue(VERDICT_QUEUE_URL, {"check_id": check["id"], "signals": None})
+                _enqueue("verdict", {"check_id": check["id"], "signals": None})
                 out.append({"id": check["id"], "url": None, "cached": False})
             for url in urls:
                 cached = _cached_check(url_hash(url))
@@ -268,9 +265,9 @@ def _submit_text(text: str, source: str) -> dict:
                     out.append({"id": cached, "url": url, "cached": True})
                     continue
                 check = _new_check(submission_id, url, stored_text, source)
-                _enqueue(DETONATE_QUEUE_URL, {"check_id": check["id"], "url": url})
+                _enqueue("detonate", {"check_id": check["id"], "url": url})
                 out.append({"id": check["id"], "url": url, "cached": False})
-        except (BotoCoreError, ClientError) as e:
+        except CloudError as e:
             obs.log("submit_failed", level="error", error=str(e))
             raise HTTPException(503, "We couldn't queue your check. Please try again.")
 
@@ -292,23 +289,19 @@ def screenshot(check_id: str):
     if not key:
         raise HTTPException(404, "No screenshot for this check")
     try:
-        obj = s3.get_object(Bucket=SCREENSHOT_BUCKET, Key=key)
-    except ClientError:
+        found = blobs.get(key)
+    except CloudError:
+        found = None
+    if not found:
         raise HTTPException(404, "Screenshot expired")
-    return Response(obj["Body"].read(), media_type=obj.get("ContentType", "image/jpeg"),
+    return Response(found[0], media_type=found[1] or "image/jpeg",
                     headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/api/recent")
 def recent(limit: int = 20, include_loadtest: bool = False):
     limit = max(1, min(limit, 50))
-    resp = table.query(
-        IndexName="recent",
-        KeyConditionExpression=Key("kind").eq("check"),
-        ScanIndexForward=False,  # newest first
-        Limit=limit * 4,
-    )
-    items = [aws.from_dynamo(i) for i in resp["Items"]]
+    items = store.recent_checks(since=time.time() - KEEP_DAYS * 86400, limit=limit * 4)  # newest first
     items = [i for i in items if i.get("status") == "done" and (include_loadtest or i.get("source") != "loadtest")]
     return {"checks": [_public_view(i, brief=True) for i in items[:limit]]}
 
@@ -333,43 +326,64 @@ _insights_cache: dict = {"at": 0.0, "data": None}
 def insights():
     """The last week of finished checks, summarised.
 
-    In AWS a scheduled Lambda function writes this summary every five
-    minutes, so a page view is one key lookup. Without a fresh summary (local
+    In the cloud a scheduled job (AWS Lambda or an Azure Container Apps job)
+    writes this summary every five minutes, so a page view is one key lookup. Without a fresh summary (local
     development) the API computes it itself. Either way, cached for 30 s."""
     if _insights_cache["data"] and time.time() - _insights_cache["at"] < 30:
         return _insights_cache["data"]
-    data = summary.load(table, max_age_s=SUMMARY_MAX_AGE_S) or summary.compute(table, KEEP_DAYS)
+    data = summary.load(store, max_age_s=SUMMARY_MAX_AGE_S) or summary.compute(store, KEEP_DAYS)
     _insights_cache.update(at=time.time(), data=data)
     return data
 
 
+_browsers_cache: dict = {"at": 0.0, "data": None}
+
+
+def _azure_browsers() -> dict | None:
+    """Running replicas of the sandbox Container App (needs Reader on that app)."""
+    if time.time() - _browsers_cache["at"] < 10:
+        return _browsers_cache["data"]
+    _browsers_cache["at"] = time.time()
+    try:
+        import urllib.request
+        from azure.identity import DefaultAzureCredential
+        token = DefaultAzureCredential(exclude_interactive_browser_credential=True).get_token(
+            "https://management.azure.com/.default").token
+        req = urllib.request.Request(
+            f"https://management.azure.com{SANDBOX_APP_ID}/revisions?api-version=2024-03-01",
+            headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            revs = json.load(r).get("value", [])
+        running = sum(int(v["properties"].get("replicas") or 0) for v in revs if v["properties"].get("active"))
+        _browsers_cache["data"] = {"running": running, "desired": running}
+    except Exception as e:  # noqa: BLE001 - the wall just hides the number
+        obs.log("browsers_lookup_failed", level="warning", error=repr(e)[:200])
+        _browsers_cache["data"] = None
+    return _browsers_cache["data"]
+
+
 def _browsers() -> dict | None:
+    if SANDBOX_APP_ID:
+        return _azure_browsers()
     if not ecs:
         return None
     try:
         svc = ecs.describe_services(cluster=ECS_CLUSTER, services=["sandbox"])["services"][0]
         return {"running": svc["runningCount"], "desired": svc["desiredCount"]}
-    except (BotoCoreError, ClientError, IndexError, KeyError):
+    except Exception:  # noqa: BLE001
         return None
 
 
 @app.get("/api/stats")
 def stats():
-    def depth(url: str) -> dict:
-        a = sqs.get_queue_attributes(
-            QueueUrl=url,
-            AttributeNames=["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"],
-        )["Attributes"]
-        return {"waiting": int(a.get("ApproximateNumberOfMessages", 0)),
-                "in_progress": int(a.get("ApproximateNumberOfMessagesNotVisible", 0))}
     try:
         return {
-            "detonate": depth(DETONATE_QUEUE_URL),
-            "verdict": depth(VERDICT_QUEUE_URL),
-            "dead_letter": sum(depth(u)["waiting"] for u in DLQ_URLS),
+            "detonate": queues.depth("detonate"),
+            "verdict": queues.depth("verdict"),
+            "dead_letter": queues.dead_letter_total(),
             "browsers": _browsers(),
         }
-    except (BotoCoreError, ClientError) as e:
+    except CloudError as e:
         return JSONResponse({"error": str(e)}, status_code=503)
 
 
@@ -386,18 +400,17 @@ def _new_check(submission_id: str, url: str | None, text: str, source: str) -> d
         "status": "queued",
         "source": source,
         "created_at": now,
-        "ttl": int(now + KEEP_DAYS * 86400),  # DynamoDB deletes old checks for free
+        "ttl": int(now + KEEP_DAYS * 86400),  # DynamoDB deletes old checks; on Azure the scheduled job does
     }
-    table.put_item(Item=aws.to_dynamo(item))
+    store.put(item)
     obs.annotate("check_id", item["id"])
     return item
 
 
-def _enqueue(queue_url: str, body: dict) -> None:
+def _enqueue(queue: str, body: dict) -> None:
     with obs.subsegment("enqueue"):
-        sqs.send_message(QueueUrl=queue_url, MessageBody=json.dumps(body),
-                         MessageAttributes=aws.message_attrs(obs.trace_header()))
-    if queue_url == DETONATE_QUEUE_URL:
+        queues.send(queue, body, obs.trace_header())
+    if queue == "detonate":
         _wake_sandbox()
 
 
@@ -419,13 +432,13 @@ def _wake_sandbox() -> None:
             ecs.update_service(cluster=ECS_CLUSTER, service="sandbox", desiredCount=1)
             obs.metric("SandboxColdStarts", 1)
             obs.log("sandbox_woken")
-    except (BotoCoreError, ClientError, IndexError, KeyError) as e:
+    except Exception as e:  # noqa: BLE001
         obs.log("sandbox_wake_failed", level="warning", error=str(e))
 
 
 def _cached_check(h: str) -> str | None:
     """A finished check of the same link in the last CACHE_HOURS, if any."""
-    item = table.get_item(Key={"id": f"url#{h}"}).get("Item")
+    item = store.get(f"url#{h}")
     if item and float(item.get("expires_at", 0)) > time.time():
         return item["check_id"]
     return None
@@ -433,7 +446,7 @@ def _cached_check(h: str) -> str | None:
 
 def _inflight_check(h: str) -> str | None:
     """A check of the same link that is still running (extension batches)."""
-    item = table.get_item(Key={"id": f"inflight#{h}"}).get("Item")
+    item = store.get(f"inflight#{h}")
     if item and float(item.get("expires_at", 0)) > time.time():
         return item["check_id"]
     return None
@@ -441,15 +454,14 @@ def _inflight_check(h: str) -> str | None:
 
 def _mark_inflight(h: str, check_id: str) -> None:
     now = time.time()
-    table.put_item(Item=aws.to_dynamo({"id": f"inflight#{h}", "kind": "inflight", "check_id": check_id,
-                                       "expires_at": now + CHECK_TIMEOUT_S, "ttl": int(now + 86400)}))
+    store.put({"id": f"inflight#{h}", "kind": "inflight", "check_id": check_id,
+               "expires_at": now + CHECK_TIMEOUT_S, "ttl": int(now + 86400)})
 
 
 def _brief(check_id: str) -> dict:
-    item = table.get_item(Key={"id": check_id}).get("Item")
-    if not item:
+    v = store.get(check_id)
+    if not v:
         return {"status": "queued"}
-    v = aws.from_dynamo(item)
     # final_domain: where the link really ends up after redirects. The
     # extension compares it with the address shown in the link's text.
     return {"status": v.get("status"), "verdict": v.get("verdict"),
@@ -459,10 +471,10 @@ def _brief(check_id: str) -> dict:
 def _get(check_id: str) -> dict:
     if not check_id.isalnum() or len(check_id) > 64:
         raise HTTPException(404, "Not found")
-    item = table.get_item(Key={"id": check_id}).get("Item")
+    item = store.get(check_id)
     if not item or item.get("kind") != "check":
         raise HTTPException(404, "Not found")
-    return aws.from_dynamo(item)
+    return item
 
 
 def _public_view(item: dict, brief: bool = False) -> dict:
