@@ -10,6 +10,8 @@ RUN pip install -r requirements.txt
 COPY shared /tmp/shared
 RUN pip install /tmp/shared && rm -rf /tmp/shared
 COPY verdict/verdict ./verdict
+# The scheduled jobs (Azure Container Apps jobs) run from this image too.
+COPY scheduler/handler.py ./scheduler/handler.py
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 USER 10001

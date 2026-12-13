@@ -12,7 +12,8 @@ ID=$(curl -fsS -X POST "$BASE/api/checks" -H 'content-type: application/json' \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["checks"][0]["id"])')
 echo "submitted check $ID"
 
-for _ in $(seq 1 40); do
+# SMOKE_TRIES x 3 s; raise it when browsers scale to zero (cold start ~1 min).
+for _ in $(seq 1 "${SMOKE_TRIES:-40}"); do
   OUT=$(curl -fsS "$BASE/api/checks/$ID")
   STATUS=$(echo "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')
   if [ "$STATUS" = "done" ]; then
@@ -23,4 +24,4 @@ for _ in $(seq 1 40); do
   fi
   sleep 3
 done
-echo "SMOKE TEST FAILED: no verdict within 2 minutes"; exit 1
+echo "SMOKE TEST FAILED: no verdict in time"; exit 1

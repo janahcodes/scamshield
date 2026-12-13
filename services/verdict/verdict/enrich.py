@@ -88,8 +88,11 @@ def feed_match(urls: list[str], hosts: list[str]) -> bool:
 
 def _download_feed() -> bytes:
     if FEED_BUCKET:
-        from scamshield_common import aws
-        return aws.client("s3").get_object(Bucket=FEED_BUCKET, Key=FEED_KEY)["Body"].read()
+        from scamshield_common import cloud
+        found = cloud.blobs(FEED_BUCKET).get(FEED_KEY)
+        if found is None:
+            raise FileNotFoundError(f"{FEED_KEY} not written yet")
+        return found[0]
     with urllib.request.urlopen(FEED_URL, timeout=10) as r:
         return r.read()
 

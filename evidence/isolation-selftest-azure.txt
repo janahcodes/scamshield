@@ -1,0 +1,66 @@
+{
+  "selftest": "sandbox-isolation",
+  "all_passed": true,
+  "results": [
+    {
+      "check": "table: read the checks database",
+      "pass": true,
+      "detail": "AuthorizationPermissionMismatch"
+    },
+    {
+      "check": "blob: list containers",
+      "pass": true,
+      "detail": "AuthorizationPermissionMismatch"
+    },
+    {
+      "check": "blob: read another check's screenshot",
+      "pass": true,
+      "detail": "AuthorizationPermissionMismatch"
+    },
+    {
+      "check": "connect 10.0.0.1:80",
+      "pass": true,
+      "detail": "TimeoutError"
+    },
+    {
+      "check": "guard http://169.254.169.254/latest/meta-data/",
+      "pass": true,
+      "detail": "169.254.169.254 points to a private address (169.254.169.254)"
+    },
+    {
+      "check": "guard http://169.254.170.2/v2/credentials",
+      "pass": true,
+      "detail": "169.254.170.2 points to a private address (169.254.170.2)"
+    },
+    {
+      "check": "guard http://localhost:42356/msi/token",
+      "pass": true,
+      "detail": "port 42356 not allowed"
+    },
+    {
+      "check": "guard http://10.0.0.1/",
+      "pass": true,
+      "detail": "10.0.0.1 points to a private address (10.0.0.1)"
+    },
+    {
+      "check": "guard http://localhost:8000/",
+      "pass": true,
+      "detail": "port 8000 not allowed"
+    },
+    {
+      "check": "guard file:///etc/passwd",
+      "pass": true,
+      "detail": "scheme file not allowed"
+    },
+    {
+      "check": "guard http://example.com:8080/",
+      "pass": true,
+      "detail": "port 8080 not allowed"
+    },
+    {
+      "check": "internet reachable",
+      "pass": true,
+      "detail": 200
+    }
+  ]
+}

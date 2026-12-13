@@ -5,12 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "scamshield-common"
 version = "1.0.0"
-description = "Logging, metrics, tracing, URL and AWS helpers shared by the ScamShield services"
+description = "Logging, metrics, tracing, URL and cloud (AWS/Azure) helpers shared by the ScamShield services"
 requires-python = ">=3.11"
 dependencies = ["boto3>=1.35"]
 
 [project.optional-dependencies]
 xray = ["aws-xray-sdk>=2.14"]
+azure = ["azure-data-tables>=12.5", "azure-storage-queue>=12.10", "azure-storage-blob>=12.20",
+         "azure-identity>=1.17", "azure-monitor-opentelemetry>=1.6"]
 
 [tool.setuptools]
 packages = ["scamshield_common"]

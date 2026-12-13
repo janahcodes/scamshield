@@ -213,7 +213,7 @@ def test_insights_aggregates_recent_checks(env):
 def test_insights_uses_the_scheduled_summary_when_fresh(env):
     client, main, _ = env
     from scamshield_common import insights
-    insights.save(main.table, {"total": 42, "levels": {}, "computed_at": int(time.time())})
+    insights.save(main.store, {"total": 42, "levels": {}, "computed_at": int(time.time())})
     assert client.get("/api/insights").json()["total"] == 42
 
 

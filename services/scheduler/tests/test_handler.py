@@ -1,4 +1,4 @@
-"""The scheduled Lambda jobs against emulated AWS (moto)."""
+"""The scheduled jobs against emulated AWS (moto)."""
 import importlib
 import io
 import os
@@ -40,8 +40,8 @@ def test_insights_job_writes_one_summary_item(env):
                              "evidence": {"brand": "USPS", "final_domain": "usps-help.top"}})
     assert handler.handler({"job": "insights"}) == {"total": 3}
 
-    from scamshield_common import insights
-    data = insights.load(table, max_age_s=60)
+    from scamshield_common import cloud, insights
+    data = insights.load(cloud.store(), max_age_s=60)
     assert data["levels"] == {"dangerous": 2, "likely_safe": 1}
     assert data["brands"] == [["USPS", 2]]
     # The summary item has no "kind", so it never shows up in the recent-checks index.
