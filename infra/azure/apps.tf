@@ -237,7 +237,9 @@ resource "azurerm_container_app" "verdict" {
   }
 
   template {
-    min_replicas = 1 # one warm worker: verdicts are quick and it holds the phishing feed in memory
+    # Scales to zero like the browsers: a verdict only exists after a browser
+    # run, so the worker starts while the first page is still being opened.
+    min_replicas = 0
     max_replicas = 5
     custom_scale_rule {
       name             = "verdict-backlog"

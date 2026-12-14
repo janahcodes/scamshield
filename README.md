@@ -155,7 +155,7 @@ flowchart LR
 | **Isolation** | Three independent layers around the browser: a per-request network guard in Chromium, a network ACL blocking the VPC's own address range, and a security group allowing only outbound web ports. The sandbox's IAM role can't read the database, any screenshot, or call any other service. |
 | **Observability** | Structured JSON logs, CloudWatch metrics via Embedded Metric Format, X-Ray traces that follow one check across all three services through SQS, a dashboard and email alarms. |
 | **Cost** | Every check records its own estimated cost; the dashboard shows cost per 1,000 checks. Fargate Spot for browsers, no NAT gateway, a 24-hour result cache, a monthly budget alert, and an optional scale-to-zero mode for the browsers. |
-| **Delivery** | Terraform for all infrastructure; GitHub Actions runs tests, an end-to-end run of the full stack in Docker, then builds, deploys and smoke-tests on `main` using OIDC (no stored AWS keys). |
+| **Delivery** | Terraform for all infrastructure; one command deploys it (`scripts/azure/deploy.sh`) and one removes it (`scripts/azure/teardown.sh`). GitHub Actions runs the tests and an end-to-end run of the full stack in Docker on every push. |
 
 More detail, including design trade-offs, failure handling and the cost model:
 [docs/architecture.md](docs/architecture.md).
@@ -177,8 +177,9 @@ Raw output in [`evidence/`](evidence/).
 - **Reliability**: 230 checks over two load tests, 0 submit errors, 0 lost,
   0 dead-lettered.
 - **Cost**: measured by the system itself at **$0.000088 per check**, about
-  **$0.09 per 1,000 checks** without AI wording. The always-on part (API, verdict
-  worker, registry, logs) is about $65 a month.
+  **$0.09 per 1,000 checks** without AI wording. Only the API stays on; the
+  browsers and the verdict worker scale to zero, so the monthly bill is about
+  $20 (estimate: API memory and CPU at the idle rate, registry, logs).
 - **Isolation**: the self-test run inside the deployed sandbox passed every
   check. It could not read the database, list storage or read other
   screenshots, could not reach private or metadata addresses, and could still

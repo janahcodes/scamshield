@@ -1,4 +1,6 @@
-# test -> (main only) build & push images -> terraform apply -> smoke test
+# Tests on every push and pull request: unit tests, Terraform validation,
+# and the whole stack end to end on emulated AWS (moto) and Azure (Azurite).
+# Deploying is done with scripts/azure/deploy.sh.
 name: pipeline
 
 on:
@@ -9,15 +11,14 @@ on:
 
 permissions:
   contents: read
-  id-token: write # GitHub OIDC -> AWS role, no stored AWS keys
 
 env:
   AWS_REGION: us-east-2
   TF_VERSION: 1.17.2
 
 concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false # never cancel a half-finished terraform apply
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -71,38 +72,3 @@ jobs:
         run: docker compose -f docker-compose.azure.yml run --rm --no-deps verdict python scheduler/handler.py insights
       - if: failure()
         run: docker compose -f docker-compose.azure.yml logs --no-color | tail -200
-
-  deploy:
-    # Turned on by setting the repository variable DEPLOY_ENABLED=true once AWS is set up.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    needs: [test, e2e]
-    environment: production
-    steps:
-      - uses: actions/checkout@v7
-      - uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-      - uses: docker/setup-buildx-action@v3
-      - name: build and push images
-        run: scripts/build-push.sh "${{ github.sha }}"
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-      - name: terraform apply
-        working-directory: infra/live
-        env:
-          TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
-          TF_VAR_image_tag: ${{ github.sha }}
-        run: |
-          printf 'bucket = "%s"\nregion = "%s"\n' "${{ secrets.TF_STATE_BUCKET }}" "$AWS_REGION" > backend.hcl
-          terraform init -input=false -backend-config=backend.hcl
-          terraform apply -input=false -auto-approve
-          echo "APP_URL=$(terraform output -raw app_url)" >> "$GITHUB_ENV"
-          echo "DEMO_URL=$(terraform output -raw demo_site_url)" >> "$GITHUB_ENV"
-      - name: wait for the new tasks
-        run: aws ecs wait services-stable --cluster scamshield --services api sandbox verdict
-      - name: smoke test
-        run: scripts/smoke-test.sh "$APP_URL" "$DEMO_URL"
